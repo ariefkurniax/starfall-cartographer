@@ -140,7 +140,10 @@ function refresh() {
   ui.hullFill.classList.toggle('low', state.hull <= 30);
   ui.chartsNum.textContent = state.charts;
   ui.chartedNum.textContent = `${chartedCount(state)}/${GOAL_CHARTED}`;
-  ui.scoreNum.textContent = scoreOf(state);
+  // The title screen has not launched yet: score reads 0, and the map behind
+  // the panel stays quiet (no cost labels or pulses clipped by the panel).
+  ui.scoreNum.textContent = screen === 'title' ? 0 : scoreOf(state);
+  renderer.interactive = screen === 'play';
   ui.currentName.textContent = galaxy.systems[state.current].name;
   ui.seedLabel.textContent = seed;
   const legal = legalActions(state, galaxy);

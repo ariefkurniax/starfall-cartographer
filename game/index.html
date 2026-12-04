@@ -51,7 +51,9 @@
   #log {
     list-style: none; margin: 0; padding: 8px 10px; background: #070d24; border: 1px solid #26356e;
     border-radius: 8px; font-size: 13px; line-height: 1.35; height: 200px; overflow-y: auto;
+    scrollbar-width: none; /* the log auto-scrolls to the newest entry; a bar only clutters the panel */
   }
+  #log::-webkit-scrollbar { width: 0; }
   #log li { padding: 2px 0; border-bottom: 1px dotted #22305f; }
   #log li:last-child { border-bottom: none; }
   #log li.good { color: #a7f3c9; }
@@ -64,8 +66,8 @@
   }
   .overlay[hidden] { display: none; }
   .panel {
-    background: rgba(10,16,38,.94); border: 2px solid #ffd166; border-radius: 14px; padding: 18px 24px;
-    max-width: 520px; width: calc(100% - 40px); max-height: calc(100% - 24px); overflow-y: auto; text-align: center;
+    background: rgba(10,16,38,.92); border: 2px solid #ffd166; border-radius: 14px; padding: 14px 22px;
+    max-width: 500px; width: calc(100% - 40px); max-height: calc(100% - 24px); overflow-y: auto; text-align: center;
     box-shadow: 0 12px 40px rgba(0,0,0,.6);
   }
   .panel h1 { margin: 0 0 4px; font-size: 30px; color: #ffd166; letter-spacing: .5px; }

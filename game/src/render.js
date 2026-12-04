@@ -36,6 +36,10 @@ export class MapRenderer {
     this.hoverId = null;
     this.selectedId = null;
     this.fast = false;
+    // While a modal overlay (title/end) covers the map, jump-cost labels and
+    // reachable pulses would peek out half-clipped from behind the panel, so
+    // main.js turns them off until the player is actually flying.
+    this.interactive = true;
   }
 
   setGalaxy(galaxy) {
@@ -152,7 +156,7 @@ export class MapRenderer {
       const a = systemPixel(galaxy.systems[e.a]);
       const b = systemPixel(galaxy.systems[e.b]);
       const isTraveled = traveled.has(`${e.a}-${e.b}`);
-      const isReachable = (e.a === state.current || e.b === state.current) && !this.flying && state.status === 'playing';
+      const isReachable = (e.a === state.current || e.b === state.current) && !this.flying && state.status === 'playing' && this.interactive;
       ctx.strokeStyle = isTraveled ? 'rgba(255,209,102,0.85)' : isReachable ? 'rgba(123,223,242,0.55)' : 'rgba(90,110,180,0.30)';
       ctx.lineWidth = isTraveled ? 3 : isReachable ? 2.2 : 1.4;
       ctx.setLineDash(isTraveled || isReachable ? [] : [5, 6]);
@@ -189,7 +193,7 @@ export class MapRenderer {
     for (const sys of galaxy.systems) {
       const p = systemPixel(sys);
       const isCurrent = sys.id === state.current;
-      const isReachable = reachable.has(sys.id) && state.status === 'playing' && !this.flying;
+      const isReachable = reachable.has(sys.id) && state.status === 'playing' && !this.flying && this.interactive;
       const affordable = isReachable && reachable.get(sys.id) <= state.fuel;
       if (isCurrent) {
         ctx.strokeStyle = '#ffd166';
