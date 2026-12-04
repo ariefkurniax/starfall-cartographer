@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starfall Cartographer</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #05081a; color: #eef2ff; font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
+  body { min-height: 100vh; display: flex; flex-direction: column; }
+  header {
+    display: flex; align-items: center; gap: 18px; padding: 8px 16px;
+    background: linear-gradient(180deg, #0d1533, #0a1026); border-bottom: 2px solid #26356e;
+    flex-wrap: wrap;
+  }
+  header .brand { font-size: 20px; font-weight: 800; letter-spacing: .4px; color: #ffd166; white-space: nowrap; }
+  .stat { display: flex; flex-direction: column; min-width: 118px; }
+  .stat label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #9fb3e8; }
+  .stat .val { font-size: 20px; font-weight: 800; line-height: 1.1; }
+  .bar { width: 118px; height: 10px; background: #1b2547; border: 1px solid #3a4a86; border-radius: 5px; overflow: hidden; margin-top: 2px; }
+  .bar > div { height: 100%; transition: width .3s ease; }
+  #fuelFill { background: linear-gradient(90deg, #ff9f43, #ffd166); }
+  #hullFill { background: linear-gradient(90deg, #2ed573, #7bed9f); }
+  #hullFill.low { background: linear-gradient(90deg, #ff4757, #ff6b81); }
+  #fuelFill.low { background: linear-gradient(90deg, #ff4757, #ffa502); }
+  main { display: flex; gap: 12px; padding: 10px 12px; flex: 1; align-items: flex-start; }
+  #mapWrap { position: relative; flex: 1 1 auto; max-width: 880px; }
+  canvas#map {
+    width: 100%; height: auto; display: block; border: 2px solid #26356e; border-radius: 12px;
+    background: radial-gradient(ellipse at 30% 20%, #101a3f 0%, #05081a 70%); cursor: pointer;
+  }
+  aside {
+    width: 330px; flex: 0 0 330px; background: rgba(13,20,44,.95); border: 2px solid #26356e;
+    border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px;
+  }
+  aside h2 { margin: 0; font-size: 17px; color: #7bdff2; }
+  #systemInfo { font-size: 15px; line-height: 1.45; background: #0a1026; border: 1px solid #26356e; border-radius: 8px; padding: 10px; }
+  #systemInfo b { color: #ffd166; font-size: 17px; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button {
+    font: inherit; font-size: 15px; font-weight: 700; color: #eef2ff; background: #1d2a5e;
+    border: 2px solid #3a4a86; border-radius: 9px; padding: 10px 8px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #27397c; border-color: #7bdff2; }
+  button:disabled { opacity: .38; cursor: not-allowed; }
+  button.primary { background: #b7791f; border-color: #ffd166; color: #fff8e6; }
+  button.primary:hover:not(:disabled) { background: #d18f24; }
+  .rowbtns { display: flex; gap: 8px; }
+  .rowbtns button { flex: 1; font-size: 13px; padding: 8px 4px; }
+  #logPanel { display: flex; flex-direction: column; min-height: 0; }
+  #log {
+    list-style: none; margin: 0; padding: 8px 10px; background: #070d24; border: 1px solid #26356e;
+    border-radius: 8px; font-size: 13px; line-height: 1.35; height: 200px; overflow-y: auto;
+  }
+  #log li { padding: 2px 0; border-bottom: 1px dotted #22305f; }
+  #log li:last-child { border-bottom: none; }
+  #log li.good { color: #a7f3c9; }
+  #log li.bad { color: #ffb3c1; }
+  #log li.info { color: #c9d6ff; }
+  .hint { font-size: 12.5px; color: #9fb3e8; line-height: 1.5; }
+  .overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(4,6,20,.32); border-radius: 12px; z-index: 5;
+  }
+  .overlay[hidden] { display: none; }
+  .panel {
+    background: rgba(10,16,38,.94); border: 2px solid #ffd166; border-radius: 14px; padding: 18px 24px;
+    max-width: 520px; width: calc(100% - 40px); max-height: calc(100% - 24px); overflow-y: auto; text-align: center;
+    box-shadow: 0 12px 40px rgba(0,0,0,.6);
+  }
+  .panel h1 { margin: 0 0 4px; font-size: 30px; color: #ffd166; letter-spacing: .5px; }
+  .panel h2 { margin: 0 0 10px; font-size: 26px; color: #ffd166; }
+  .panel p { font-size: 15.5px; line-height: 1.5; margin: 8px 0; }
+  .panel ul { text-align: left; font-size: 15px; line-height: 1.55; margin: 10px 0; padding-left: 22px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 12px 0; }
+  .chip { background: #1d2a5e; border: 1px solid #7bdff2; color: #c9f4ff; border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 700; }
+  .panel .big { font-size: 18px; padding: 12px 26px; margin-top: 10px; }
+  .stars { font-size: 44px; color: #ffd166; letter-spacing: 6px; margin: 4px 0; text-shadow: 0 0 18px rgba(255,209,102,.6); }
+  .stars .off { color: #3a4a86; text-shadow: none; }
+  table.breakdown { margin: 10px auto; border-collapse: collapse; font-size: 16px; }
+  table.breakdown td { padding: 4px 14px; text-align: left; }
+  table.breakdown td:last-child { text-align: right; font-weight: 800; color: #ffd166; }
+  .route { font-size: 14.5px; line-height: 1.6; color: #c9d6ff; }
+  .choices { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .choices button { text-align: left; padding: 11px 14px; font-size: 15.5px; }
+  .choices button small { display: block; font-weight: 400; color: #9fb3e8; font-size: 13px; margin-top: 2px; }
+  #toast {
+    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 6;
+    background: rgba(10,16,38,.96); border: 2px solid #7bdff2; color: #eef2ff; border-radius: 10px;
+    padding: 10px 18px; font-size: 15.5px; font-weight: 700; max-width: 86%; text-align: center;
+    opacity: 0; pointer-events: none; transition: opacity .25s ease;
+  }
+  #toast.show { opacity: 1; }
+  #toast.good { border-color: #2ed573; }
+  #toast.bad { border-color: #ff4757; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #autotestStatus { position: absolute; top: 10px; left: 10px; z-index: 7; background: #123; color: #7bed9f; border: 1px solid #2ed573; border-radius: 6px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
+  #autotestStatus[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">★ Starfall Cartographer</div>
+  <div class="stat"><label>Fuel</label><div class="val"><span id="fuelNum">60</span>/100</div><div class="bar"><div id="fuelFill" style="width:60%"></div></div></div>
+  <div class="stat"><label>Hull</label><div class="val"><span id="hullNum">100</span>/100</div><div class="bar"><div id="hullFill" style="width:100%"></div></div></div>
+  <div class="stat"><label>Star charts ✦</label><div class="val" id="chartsNum">0</div></div>
+  <div class="stat"><label>Systems charted</label><div class="val" id="chartedNum">0/5</div></div>
+  <div class="stat"><label>Score</label><div class="val" id="scoreNum">160</div></div>
+  <div class="stat"><label>Current system</label><div class="val" id="currentName">Home Port</div></div>
+</header>
+<main>
+  <div id="mapWrap">
+    <canvas id="map" width="920" height="640" aria-label="Star map: click a connected system to jump there"></canvas>
+    <div id="autotestStatus" hidden></div>
+    <div id="toast" role="status"></div>
+
+    <div class="overlay" id="titleOverlay">
+      <div class="panel">
+        <h1>Starfall Cartographer</h1>
+        <p>Pilot the survey ship <b>Starfall</b>. Chart <b>5 star systems</b> and bring her home before fuel or hull runs out.</p>
+        <ul>
+          <li><b>Click a connected system</b> to jump — longer routes cost more fuel.</li>
+          <li><b>Scan</b> a system to reveal its anomaly, then <b>Chart</b> it for star charts.</li>
+          <li><b>Dock:</b> trade charts for fuel (2 → +20) or hull repairs (3 → +30).</li>
+          <li>Derelicts, solar storms and alien beacons will change your next move.</li>
+        </ul>
+        <div class="chips">
+          <span class="chip">Fuel makes routes a decision</span>
+          <span class="chip">Scan before you chart</span>
+          <span class="chip">Further systems pay more charts</span>
+          <span class="chip">Events change your next move</span>
+        </div>
+        <button class="primary big" id="startBtn">▶ Start survey</button>
+        <p class="hint" id="bestLine">Keys: arrows + Enter to jump · S scan · C chart · D dock · H help</p>
+      </div>
+    </div>
+
+    <div class="overlay" id="eventOverlay" hidden>
+      <div class="panel">
+        <h2 id="eventTitle">Event</h2>
+        <p id="eventBody"></p>
+        <p id="eventRiddle" style="color:#ffd166;font-weight:700"></p>
+        <div class="choices" id="eventChoices"></div>
+      </div>
+    </div>
+
+    <div class="overlay" id="endOverlay" hidden>
+      <div class="panel">
+        <h2 id="endTitle">Survey complete!</h2>
+        <div class="stars" id="endStars"></div>
+        <p id="endText"></p>
+        <table class="breakdown" id="endBreakdown"></table>
+        <p class="route" id="endRoute"></p>
+        <button class="primary big" id="againBtn">↻ New survey</button>
+      </div>
+    </div>
+
+    <div class="overlay" id="helpOverlay" hidden>
+      <div class="panel">
+        <h2>How to play</h2>
+        <ul>
+          <li><b>Goal:</b> chart 5 systems, then return to Home Port.</li>
+          <li><b>Jump:</b> click a pulsing connected system (or arrows + Enter). Cost = route length.</li>
+          <li><b>Scan (S):</b> once per system — reveals a fuel cache, chart cache, hull patch or ancient marker.</li>
+          <li><b>Chart (C):</b> once per system — pays star charts; systems further from Home pay more.</li>
+          <li><b>Dock (D):</b> trade 2 charts → +20 fuel, or 3 charts → +30 hull. Home Port berth tops fuel up to 45.</li>
+          <li><b>Score:</b> charts × 100 + hull + fuel left. Spend charts wisely — they are score too!</li>
+          <li><b>Lose:</b> hull reaches 0, or you are stranded with no affordable jump and nothing to trade.</li>
+        </ul>
+        <button class="primary big" id="helpCloseBtn">Back to the stars</button>
+      </div>
+    </div>
+  </div>
+
+  <aside>
+    <h2>Survey ship Starfall</h2>
+    <div id="systemInfo"></div>
+    <div class="actions">
+      <button id="scanBtn">◎ Scan (S)</button>
+      <button id="chartBtn">✦ Chart (C)</button>
+      <button id="dockFuelBtn">Fuel: 2✦ → +20</button>
+      <button id="dockHullBtn">Hull: 3✦ → +30</button>
+    </div>
+    <div class="rowbtns">
+      <button id="helpBtn">? Help (H)</button>
+      <button id="restartBtn">↻ Restart</button>
+      <button id="newSeedBtn">✦ New galaxy</button>
+      <button id="muteBtn">🔊 Sound</button>
+    </div>
+    <div id="logPanel">
+      <h2>Discovery log</h2>
+      <ul id="log"></ul>
+    </div>
+    <p class="hint">Click a pulsing system to jump. Chart 5 systems, then return home. Seed <span id="seedLabel"></span>.</p>
+  </aside>
+</main>
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
