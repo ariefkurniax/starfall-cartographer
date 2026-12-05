@@ -1,5 +1,7 @@
-// Galaxy generation: twelve star systems, the routes between them and what
-// each jump costs. Pure logic only — no DOM — so Node tests can import it.
+// Galaxy generation: twelve star systems, the routes between them, what each
+// jump costs, and how each world looks and bites. Pure logic only — no DOM —
+// so Node tests can import it. v2 adds planet types, nebulae and hazards:
+// deep systems pay more charts but punish captains who chart them unscanned.
 
 import { mulberry32, shuffled } from './random.js';
 
@@ -17,13 +19,19 @@ const COLORS = [
   '#f9c74f', '#90f1ef', '#ff8fa3', '#c3fae8', '#f4a259', '#e0aaff',
 ];
 
+// How each world is drawn: ringed, banded, cratered, icy, lava, terran, gas.
+const PLANET_TYPES = [
+  'ringed', 'banded', 'cratered', 'icy', 'lava', 'terran',
+  'gas', 'ringed', 'banded', 'cratered', 'icy', 'terran',
+];
+
 export const ANOMALY_TYPES = ['fuel', 'charts', 'hull', 'lore'];
 
 export const ANOMALY_INFO = {
-  fuel: { icon: 'F', label: 'Fuel cache' },
-  charts: { icon: '✦', label: 'Chart cache' },
-  hull: { icon: '✚', label: 'Hull patch kit' },
-  lore: { icon: '❖', label: 'Ancient marker' },
+  fuel: { icon: 'F', label: 'Fuel cache', effect: '+14 fuel' },
+  charts: { icon: '✦', label: 'Chart cache', effect: '+3 charts' },
+  hull: { icon: '✚', label: 'Hull patch kit', effect: '+18 hull' },
+  lore: { icon: '❖', label: 'Ancient marker', effect: '+1 chart' },
 };
 
 /** Euclidean distance between two systems in normalized map space. */
@@ -38,9 +46,22 @@ export function jumpCost(a, b) {
   return Math.max(4, Math.round(distance(a, b) * 28));
 }
 
-/** Star charts a system pays when charted: further from Home pays more. */
+/**
+ * Hazard rating from distance home: the deep black is profitable but rough.
+ * 0 = calm, 1 = debris field, 2 = reef hazard. Charting an unscanned hazard
+ * system damages the hull (see ship.js); scanning maps it safe.
+ */
+export function hazardOf(distHome) {
+  if (distHome >= 0.6) return 2;
+  if (distHome >= 0.42) return 1;
+  return 0;
+}
+
+export const HAZARD_NAMES = ['Calm space', 'Debris field', 'Reef hazard'];
+
+/** Star charts a system pays when charted: further and rougher pays more. */
 export function chartYield(system) {
-  return 3 + Math.floor(system.distHome * 4);
+  return 3 + Math.floor(system.distHome * 4) + (system.hazard === 2 ? 2 : system.hazard === 1 ? 1 : 0);
 }
 
 function placeSystems(rng) {
@@ -52,9 +73,11 @@ function placeSystems(rng) {
     x: 0.1 + rng() * 0.05,
     y: 0.42 + rng() * 0.16,
     color: COLORS[0],
-    radius: 15,
+    radius: 20,
+    planetType: 'station',
   });
   const names = shuffled(rng, NAMES.slice(1));
+  const types = shuffled(rng, PLANET_TYPES);
   let guard = 0;
   while (systems.length < SYSTEM_COUNT && guard < 4000) {
     guard++;
@@ -68,7 +91,8 @@ function placeSystems(rng) {
       x: cand.x,
       y: cand.y,
       color: COLORS[id % COLORS.length],
-      radius: 11 + Math.floor(rng() * 6),
+      radius: 17 + Math.floor(rng() * 8),
+      planetType: types[id - 1],
     });
   }
   // Extremely defensive fallback: a ring layout (never expected in practice).
@@ -81,7 +105,8 @@ function placeSystems(rng) {
       x: 0.5 + Math.cos(ang) * 0.36,
       y: 0.5 + Math.sin(ang) * 0.36,
       color: COLORS[id % COLORS.length],
-      radius: 12,
+      radius: 19,
+      planetType: types[id - 1],
     });
   }
   return systems;
@@ -129,20 +154,34 @@ function buildRoutes(systems) {
 
 function assignEvents(rng, systems) {
   const others = shuffled(rng, systems.filter((s) => s.id !== HOME_ID).map((s) => s.id));
-  const plan = ['derelict', 'derelict', 'beacon'];
-  plan.push('storm');
+  const plan = ['derelict', 'derelict', 'beacon', 'storm', 'comet'];
   if (rng() < 0.5) plan.push('storm');
   plan.forEach((type, i) => {
     const sys = systems[others[i]];
     sys.eventType = type;
     if (type === 'derelict') sys.derelictTrap = rng() < 0.4;
-    if (type === 'beacon') sys.riddleIndex = Math.floor(rng() * 3);
+    if (type === 'beacon') sys.riddleIndex = Math.floor(rng() * 4);
   });
+}
+
+function makeNebulae(rng) {
+  const hues = [265, 190, 320, 215, 160, 285];
+  const nebulae = [];
+  for (let i = 0; i < 6; i++) {
+    nebulae.push({
+      x: 0.08 + rng() * 0.84,
+      y: 0.08 + rng() * 0.84,
+      r: 0.16 + rng() * 0.2,
+      hue: hues[i % hues.length],
+    });
+  }
+  return nebulae;
 }
 
 /**
  * Build the full deterministic galaxy for a seed.
- * Returns systems (with anomaly + event assignments), edges and adjacency.
+ * Returns systems (with anomaly, hazard, planet type + event assignments),
+ * edges, adjacency and nebula blobs for the renderer.
  */
 export function generateGalaxy(seed) {
   const rng = mulberry32(seed);
@@ -150,6 +189,8 @@ export function generateGalaxy(seed) {
   const home = systems[HOME_ID];
   for (const s of systems) {
     s.distHome = distance(s, home);
+    s.hazard = s.id === HOME_ID ? 0 : hazardOf(s.distHome);
+    s.hazardName = HAZARD_NAMES[s.hazard];
     s.chartYield = chartYield(s);
     s.anomaly = s.id === HOME_ID ? null : ANOMALY_TYPES[Math.floor(rng() * ANOMALY_TYPES.length)];
     s.eventType = null;
@@ -167,7 +208,7 @@ export function generateGalaxy(seed) {
   for (const id of Object.keys(adjacency)) {
     adjacency[id].sort((p, q) => p.cost - q.cost);
   }
-  return { seed, systems, edges, adjacency };
+  return { seed, systems, edges, adjacency, nebulae: makeNebulae(rng) };
 }
 
 /** Look up one system by id. */

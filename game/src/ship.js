@@ -1,6 +1,8 @@
 // The run itself: ship state, legal moves, and how every action changes the
 // run. Pure logic (no DOM) so the solver, the fuzz tests and the browser UI
-// all drive exactly the same rules.
+// all drive exactly the same rules. v2 depth: charting a scanned system pays
+// a +2 survey bonus, and charting an unscanned hazard system (debris field /
+// reef) damages the hull — scan first is now a real, visible tradeoff.
 
 import { HOME_ID, systemById } from './galaxy.js';
 import { eventChoices, resolveEventChoice } from './events.js';
@@ -14,6 +16,18 @@ export const DOCK_FUEL_GAIN = 20;
 export const DOCK_HULL_COST = 3;
 export const DOCK_HULL_GAIN = 30;
 export const HOME_BERTH_FUEL = 45;
+/** Extra charts for charting a system you scanned first (mapped survey). */
+export const SCAN_CHART_BONUS = 2;
+
+/** Hull damage for charting an unscanned hazard system (0/1/2 → 0/4/9). */
+export function hazardDamage(hazard) {
+  return hazard === 2 ? 9 : hazard === 1 ? 4 : 0;
+}
+
+/** Charts charting this system pays right now (yield + scan bonus if scanned). */
+export function chartPayout(state, system) {
+  return system.chartYield + (state.scanned[system.id] ? SCAN_CHART_BONUS : 0);
+}
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -44,7 +58,7 @@ export function createRun(galaxy) {
     lastFeedback: null,
   };
   pushLog(state, 'Starfall undocked at Home Port. Chart 5 systems and return home.', 'info');
-  pushLog(state, 'Fuel makes every route a decision — scan before you chart.', 'info');
+  pushLog(state, 'Scan before you chart: mapped surveys pay +2✦, and unscanned hazards bite.', 'info');
   return state;
 }
 
@@ -59,9 +73,17 @@ export function scoreOf(state) {
 
 /** 1–3 stars for a winning score. */
 export function starsForScore(score) {
-  if (score >= 3000) return 3;
-  if (score >= 2000) return 2;
+  if (score >= 5200) return 3;
+  if (score >= 4200) return 2;
   return 1;
+}
+
+/** Survey grade letter for a winning score: S/A/B/C. */
+export function gradeForScore(score) {
+  if (score >= 5200) return 'S';
+  if (score >= 4200) return 'A';
+  if (score >= 3400) return 'B';
+  return 'C';
 }
 
 function neighbours(galaxy, id) {
@@ -130,6 +152,11 @@ function applyScan(state, galaxy) {
     state.charts += 1;
     message = `Scan at ${here.name}: an ancient marker adds +1 chart and a story for the log.`;
   }
+  if (here.hazard > 0) {
+    message += ` ${here.hazardName} mapped — charting is safe now (+${SCAN_CHART_BONUS}✦ survey bonus).`;
+  } else {
+    message += ` Charting now pays +${SCAN_CHART_BONUS}✦ survey bonus.`;
+  }
   state.discoveries.push({ system: here.name, text: message });
   pushLog(state, message, 'good');
   state.lastFeedback = { text: message, kind: 'good', action: 'scan' };
@@ -137,12 +164,18 @@ function applyScan(state, galaxy) {
 
 function applyChart(state, galaxy) {
   const here = systemById(galaxy, state.current);
+  const scanned = Boolean(state.scanned[here.id]);
+  const payout = chartPayout(state, here);
+  const damage = scanned ? 0 : hazardDamage(here.hazard);
   state.charted[here.id] = true;
-  state.charts += here.chartYield;
-  const message = `Charted ${here.name}: +${here.chartYield} star charts (${chartedCount(state)}/${GOAL_CHARTED}).`;
+  state.charts += payout;
+  if (damage > 0) state.hull -= damage;
+  let message = `Charted ${here.name}: +${payout} star charts (${chartedCount(state)}/${GOAL_CHARTED}).`;
+  if (scanned) message += ` Includes +${SCAN_CHART_BONUS}✦ survey bonus.`;
+  if (damage > 0) message += ` Unmapped ${here.hazardName.toLowerCase()} scraped the hull: −${damage} hull. Scan first next time!`;
   state.discoveries.push({ system: here.name, text: message });
-  pushLog(state, message, 'good');
-  state.lastFeedback = { text: message, kind: 'good', action: 'chart' };
+  pushLog(state, message, damage > 0 ? 'bad' : 'good');
+  state.lastFeedback = { text: message, kind: damage > 0 ? 'bad' : 'good', action: 'chart', payout, damage };
 }
 
 function applyJump(state, galaxy, to) {

@@ -54,12 +54,16 @@ function safeEventChoice(state, galaxy) {
     if (state.fuel >= 4 && state.hull <= 40) return 'shields';
     return state.hull > 30 ? 'ride' : 'shields';
   }
+  if (state.pendingEvent === 'comet') {
+    // Harvest only when fuel is tight and the hull can spare the shards.
+    return state.fuel < 25 && state.hull > 40 ? 'harvest' : 'follow';
+  }
   return null;
 }
 
-/** Fuel the ship could have after trading every chart it holds. */
+/** Fuel the ship could have after trading every chart it holds (2✦ → +20). */
 function fuelPotential(state) {
-  return Math.min(MAX_FUEL, state.fuel + Math.floor(state.charts / 2) * 24);
+  return Math.min(MAX_FUEL, state.fuel + Math.floor(state.charts / 2) * 20);
 }
 
 /**

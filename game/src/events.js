@@ -1,5 +1,7 @@
 // Encounter events: the choices a captain faces on first arrival at certain
 // systems, and what each choice does. Pure data + pure resolution, no DOM.
+// Every choice carries a stakes preview (detail + tags) so the decision —
+// and its price — reads at a glance in the event panel and in screenshots.
 
 export const RIDDLES = [
   {
@@ -20,17 +22,25 @@ export const RIDDLES = [
     correct: 0,
     hint: 'Cartographers carry one everywhere.',
   },
+  {
+    prompt: 'The beacon blinks: “What grows the more you take away from it?”',
+    choices: ['A hole', 'A shadow', 'A debt'],
+    correct: 0,
+    hint: 'Digging makes it bigger.',
+  },
 ];
 
+// tags: short stakes pills shown on the choice button, e.g. '+3✦' / '−4 fuel'.
+// tone: 'good' | 'bad' | 'risk' | 'neutral' — colours the pill in the UI.
 export const EVENT_DEFS = {
   derelict: {
     title: 'Derelict Ship',
     icon: '⚠',
     body: 'A silent survey ship drifts here, its beacon still blinking. Board it, tow it home for salvage rights, or leave it be?',
     choices: [
-      { id: 'board', label: 'Board it', detail: 'Risky — could hold salvage, could be a trap' },
-      { id: 'tow', label: 'Tow it (−4 fuel)', detail: 'Slow but safe: claim +3 star charts' },
-      { id: 'leave', label: 'Leave it', detail: 'No cost, no gain' },
+      { id: 'board', label: 'Board it', detail: 'Gamble: salvage cache — or a plasma trap', tags: [{ text: '? +20 fuel +2✦', tone: 'risk' }, { text: '? −14 hull', tone: 'risk' }] },
+      { id: 'tow', label: 'Tow it', detail: 'Slow but safe: claim the salvage rights', tags: [{ text: '−4 fuel', tone: 'bad' }, { text: '+3✦', tone: 'good' }] },
+      { id: 'leave', label: 'Leave it', detail: 'No cost, no gain — keep flying', tags: [{ text: 'no change', tone: 'neutral' }] },
     ],
   },
   storm: {
@@ -38,15 +48,25 @@ export const EVENT_DEFS = {
     icon: '☀',
     body: 'A solar storm is rolling through this system. Ride it out, detour around it, or burn shields to slip through?',
     choices: [
-      { id: 'ride', label: 'Ride it out', detail: '−12 hull, no fuel spent' },
-      { id: 'detour', label: 'Detour', detail: '−9 fuel, hull untouched' },
-      { id: 'shields', label: 'Burn shields', detail: '−4 fuel and −5 hull' },
+      { id: 'ride', label: 'Ride it out', detail: 'Save fuel, take the beating', tags: [{ text: '−12 hull', tone: 'bad' }, { text: '0 fuel', tone: 'good' }] },
+      { id: 'detour', label: 'Detour', detail: 'Burn fuel, keep the hull pristine', tags: [{ text: '−9 fuel', tone: 'bad' }, { text: 'hull safe', tone: 'good' }] },
+      { id: 'shields', label: 'Burn shields', detail: 'Split the cost both ways', tags: [{ text: '−4 fuel', tone: 'bad' }, { text: '−5 hull', tone: 'bad' }] },
+    ],
+  },
+  comet: {
+    title: 'Ice Comet',
+    icon: '☄',
+    body: 'A bright ice comet crosses this system, shedding glittering shards. Harvest its ice for fuel, chart its path, or watch it pass?',
+    choices: [
+      { id: 'harvest', label: 'Harvest the ice', detail: 'Refine comet ice into fuel — shards bite back', tags: [{ text: '+18 fuel', tone: 'good' }, { text: '−6 hull', tone: 'bad' }] },
+      { id: 'follow', label: 'Chart its path', detail: 'Track the orbit: pure cartography, no risk', tags: [{ text: '+3✦', tone: 'good' }] },
+      { id: 'ignore', label: 'Watch it pass', detail: 'Beautiful. Worthless. Safe.', tags: [{ text: 'no change', tone: 'neutral' }] },
     ],
   },
   beacon: {
     title: 'Alien Beacon',
     icon: '◉',
-    body: 'An ancient beacon wakes as you arrive and poses a riddle. Answer well and it shares its charts.',
+    body: 'An ancient beacon wakes as you arrive and poses a riddle. Answer well and it shares its charts; answer badly and it stings.',
     choices: [], // filled from RIDDLES at resolution time
   },
 };
@@ -58,7 +78,8 @@ export function eventChoices(eventType, system) {
     return riddle.choices.map((label, i) => ({
       id: `answer-${i}`,
       label,
-      detail: 'Choose this answer',
+      detail: 'Answer the beacon',
+      tags: [{ text: 'right: +4✦', tone: 'good' }, { text: 'wrong: −6 hull', tone: 'bad' }],
     }));
   }
   return EVENT_DEFS[eventType].choices;
@@ -94,6 +115,15 @@ export function resolveEventChoice(eventType, choiceId, system) {
       return { fuel: -9, hull: 0, charts: 0, kind: 'info', message: `Detoured around the storm at ${system.name}: −9 fuel.` };
     }
     return { fuel: -4, hull: -5, charts: 0, kind: 'info', message: `Burned shields through the storm at ${system.name}: −4 fuel, −5 hull.` };
+  }
+  if (eventType === 'comet') {
+    if (choiceId === 'harvest') {
+      return { fuel: 18, hull: -6, charts: 0, kind: 'info', message: `Harvested comet ice at ${system.name}: +18 fuel, hull −6 from shards.` };
+    }
+    if (choiceId === 'follow') {
+      return { fuel: 0, hull: 0, charts: 3, kind: 'good', message: `Charted the comet's path at ${system.name}: +3 charts.` };
+    }
+    return { fuel: 0, hull: 0, charts: 0, kind: 'info', message: `Watched the comet cross ${system.name} and let it go.` };
   }
   if (eventType === 'beacon') {
     const riddle = riddleFor(system);
