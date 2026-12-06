@@ -1,6 +1,7 @@
 // Galaxy generation: twelve star systems, the routes between them, what each
 // jump costs, and how each world looks and bites. Pure logic only — no DOM —
-// so Node tests can import it. v2 adds planet types, nebulae and hazards:
+// so Node tests can import it. v3 adds cargo deposits (ore / ice / relics a
+// scan can load into the hold) and three named wonders worth detouring for:
 // deep systems pay more charts but punish captains who chart them unscanned.
 
 import { mulberry32, shuffled } from './random.js';
@@ -32,6 +33,37 @@ export const ANOMALY_INFO = {
   charts: { icon: '✦', label: 'Chart cache', effect: '+3 charts' },
   hull: { icon: '✚', label: 'Hull patch kit', effect: '+18 hull' },
   lore: { icon: '❖', label: 'Ancient marker', effect: '+1 chart' },
+};
+
+/** Cargo a scan can load: what each kind is worth at the dock. */
+export const CARGO_INFO = {
+  ore: { icon: '▦', label: 'Ore', charts: 2, fuel: 0, blurb: 'sells for +2✦' },
+  ice: { icon: '❄', label: 'Ice', charts: 0, fuel: 10, blurb: 'refines to +10 fuel' },
+  relics: { icon: '✧', label: 'Relics', charts: 3, fuel: 0, blurb: 'sells for +3✦' },
+};
+
+// Which cargo a world holds, by planet type — rocky worlds give ore, cold
+// worlds ice, lived-in worlds relics. Deterministic per seed.
+const CARGO_BY_TYPE = {
+  lava: 'ore', cratered: 'ore', ringed: 'ore',
+  icy: 'ice', gas: 'ice',
+  terran: 'relics', banded: 'relics',
+};
+
+/** The three wonders: named sights with a codex entry and bonus charts. */
+export const WONDER_DEFS = {
+  dyson: {
+    name: 'Dyson Shard',
+    codex: 'A broken ring of mirror-shards still circles this star, drinking its light.',
+  },
+  reef: {
+    name: 'Singing Reef',
+    codex: 'Crystal spires hum in the solar wind — the hull sings back at 440 Hz.',
+  },
+  gate: {
+    name: 'Aurora Gate',
+    codex: 'A standing arch of frozen aurora. Charts drawn here bend toward home.',
+  },
 };
 
 /** Euclidean distance between two systems in normalized map space. */
@@ -154,13 +186,50 @@ function buildRoutes(systems) {
 
 function assignEvents(rng, systems) {
   const others = shuffled(rng, systems.filter((s) => s.id !== HOME_ID).map((s) => s.id));
-  const plan = ['derelict', 'derelict', 'beacon', 'storm', 'comet'];
-  if (rng() < 0.5) plan.push('storm');
+  const plan = ['derelict', 'beacon', 'storm', 'comet', 'distress'];
+  if (rng() < 0.5) plan.push(rng() < 0.5 ? 'derelict' : 'storm');
   plan.forEach((type, i) => {
     const sys = systems[others[i]];
     sys.eventType = type;
     if (type === 'derelict') sys.derelictTrap = rng() < 0.4;
     if (type === 'beacon') sys.riddleIndex = Math.floor(rng() * 4);
+  });
+}
+
+/**
+ * Cargo deposits: most worlds hold a load a scan can pick up. Deep (hazard-2)
+ * worlds hold two units — the rough systems reward the captains who map them.
+ */
+function assignCargo(rng, systems) {
+  let count = 0;
+  for (const s of systems) {
+    if (s.id === HOME_ID) continue;
+    if (rng() < 0.68) {
+      s.cargo = { type: CARGO_BY_TYPE[s.planetType] ?? 'ore', units: s.hazard === 2 ? 2 : 1 };
+      count++;
+    }
+  }
+  // Guarantee a trade route exists: at least five cargo worlds per galaxy.
+  if (count < 5) {
+    for (const s of systems) {
+      if (count >= 5) break;
+      if (s.id !== HOME_ID && !s.cargo) {
+        s.cargo = { type: CARGO_BY_TYPE[s.planetType] ?? 'ore', units: 1 };
+        count++;
+      }
+    }
+  }
+}
+
+/** Three wonders, placed deep so reaching one is a deliberate detour. */
+function assignWonders(rng, systems) {
+  const kinds = shuffled(rng, Object.keys(WONDER_DEFS));
+  const deep = systems
+    .filter((s) => s.id !== HOME_ID)
+    .sort((a, b) => b.distHome - a.distHome);
+  const pool = shuffled(rng, deep.slice(0, 6));
+  kinds.forEach((kind, i) => {
+    if (pool[i]) pool[i].wonder = kind;
   });
 }
 
@@ -196,9 +265,13 @@ export function generateGalaxy(seed) {
     s.eventType = null;
     s.derelictTrap = false;
     s.riddleIndex = 0;
+    s.cargo = null;
+    s.wonder = null;
   }
   const edges = buildRoutes(systems);
   assignEvents(rng, systems);
+  assignCargo(rng, systems);
+  assignWonders(rng, systems);
   const adjacency = {};
   for (const s of systems) adjacency[s.id] = [];
   for (const e of edges) {

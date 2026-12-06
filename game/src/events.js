@@ -63,6 +63,16 @@ export const EVENT_DEFS = {
       { id: 'ignore', label: 'Watch it pass', detail: 'Beautiful. Worthless. Safe.', tags: [{ text: 'no change', tone: 'neutral' }] },
     ],
   },
+  distress: {
+    title: 'Distress Signal',
+    icon: '⚑',
+    body: 'An escape pod drifts here, its beacon stuttering SOS. Its crew waves a crate of relics. Tow them in, relay their signal, or fly on?',
+    choices: [
+      { id: 'rescue', label: 'Rescue the pod', detail: 'Burn fuel to tow them in — relics + charts', tags: [{ text: '−5 fuel', tone: 'bad' }, { text: '+2✦', tone: 'good' }, { text: '+1 relic cargo', tone: 'good' }] },
+      { id: 'relay', label: 'Relay their beacon', detail: 'Boost the SOS home — small reward', tags: [{ text: '−2 fuel', tone: 'bad' }, { text: '+2✦', tone: 'good' }] },
+      { id: 'pass', label: 'Fly on', detail: 'No cost, no gain — the pod drifts on', tags: [{ text: 'no change', tone: 'neutral' }] },
+    ],
+  },
   beacon: {
     title: 'Alien Beacon',
     icon: '◉',
@@ -92,7 +102,8 @@ export function riddleFor(system) {
 
 /**
  * Resolve one event choice into resource deltas and a log message.
- * Returns { fuel, hull, charts, message, kind } where kind drives sound/toast colour.
+ * Returns { fuel, hull, charts, cargo, message, kind } — cargo names a cargo
+ * type the hold gains (or null); kind drives sound/toast colour.
  */
 export function resolveEventChoice(eventType, choiceId, system) {
   if (eventType === 'derelict') {
@@ -124,6 +135,15 @@ export function resolveEventChoice(eventType, choiceId, system) {
       return { fuel: 0, hull: 0, charts: 3, kind: 'good', message: `Charted the comet's path at ${system.name}: +3 charts.` };
     }
     return { fuel: 0, hull: 0, charts: 0, kind: 'info', message: `Watched the comet cross ${system.name} and let it go.` };
+  }
+  if (eventType === 'distress') {
+    if (choiceId === 'rescue') {
+      return { fuel: -5, hull: 0, charts: 2, cargo: 'relics', kind: 'good', message: `Rescued the pod at ${system.name}: −5 fuel, +2 charts, and a crate of relics for the hold.` };
+    }
+    if (choiceId === 'relay') {
+      return { fuel: -2, hull: 0, charts: 2, cargo: null, kind: 'good', message: `Relayed the SOS from ${system.name} to Home Port: −2 fuel, +2 charts for the fix.` };
+    }
+    return { fuel: 0, hull: 0, charts: 0, cargo: null, kind: 'info', message: `Flew on past the pod at ${system.name}. Its beacon fades behind you.` };
   }
   if (eventType === 'beacon') {
     const riddle = riddleFor(system);

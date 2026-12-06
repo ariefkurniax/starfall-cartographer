@@ -4,12 +4,18 @@
 
 import { HOME_ID } from './galaxy.js';
 import {
-  GOAL_CHARTED, MAX_FUEL, applyAction, chartedCount, createRun, legalActions,
+  CARGO_CAP, GOAL_CHARTED, MAX_FUEL, applyAction, chartedCount, createRun,
+  effectiveJumpCost, legalActions,
 } from './ship.js';
 import { riddleFor } from './events.js';
 
-/** Dijkstra over route fuel costs. Returns { cost, path } from `from` to `to`. */
-export function shortestPath(galaxy, from, to) {
+/**
+ * Dijkstra over route fuel costs. `discount` mirrors the Engine upgrade
+ * (each leg −2 fuel, floor 3) so planners quote what the ship really pays.
+ * Returns { cost, path } from `from` to `to`.
+ */
+export function shortestPath(galaxy, from, to, discount = 0) {
+  const legCost = (cost) => (discount ? Math.max(3, cost - 2) : cost);
   const dist = new Map([[from, 0]]);
   const prev = new Map();
   const open = new Set([from]);
@@ -22,7 +28,7 @@ export function shortestPath(galaxy, from, to) {
     open.delete(u);
     if (u === to) break;
     for (const n of galaxy.adjacency[u] ?? []) {
-      const nd = best + n.cost;
+      const nd = best + legCost(n.cost);
       if (nd < (dist.get(n.to) ?? Infinity)) {
         dist.set(n.to, nd);
         prev.set(n.to, u);
@@ -58,6 +64,11 @@ function safeEventChoice(state, galaxy) {
     // Harvest only when fuel is tight and the hull can spare the shards.
     return state.fuel < 25 && state.hull > 40 ? 'harvest' : 'follow';
   }
+  if (state.pendingEvent === 'distress') {
+    // Rescue when fuel is comfortable and the hold has room for relics.
+    if (state.fuel >= 14 && state.cargo.length < CARGO_CAP) return 'rescue';
+    return state.fuel >= 3 ? 'relay' : 'pass';
+  }
   return null;
 }
 
@@ -90,6 +101,10 @@ export function planWinningRun(galaxy, maxSteps = 400) {
     // Free gains first: scan reveals an anomaly, charting pays charts.
     if (here.anomaly && !state.scanned[here.id]) { step({ type: 'scan' }); continue; }
     if (here.id !== HOME_ID && !state.charted[here.id]) { step({ type: 'chart' }); continue; }
+    // Trade: a full hold sells before it wastes the next deposit, and the
+    // homeward leg starts with an empty hold (cargo is worth more sold).
+    if (state.cargo.length >= CARGO_CAP) { step({ type: 'sellCargo' }); continue; }
+    if (chartedCount(state) >= GOAL_CHARTED && state.cargo.length > 0) { step({ type: 'sellCargo' }); continue; }
 
     const needMore = chartedCount(state) < GOAL_CHARTED;
     let targetId = HOME_ID;
@@ -110,12 +125,14 @@ export function planWinningRun(galaxy, maxSteps = 400) {
     if (targetId === state.current) break;
     const route = shortestPath(galaxy, state.current, targetId);
     const nextHop = route.path[1];
-    const hopCost = (galaxy.adjacency[state.current] ?? []).find((n) => n.to === nextHop)?.cost ?? Infinity;
+    const hopCost = effectiveJumpCost(state, (galaxy.adjacency[state.current] ?? []).find((n) => n.to === nextHop)?.cost ?? Infinity);
     if (state.fuel < hopCost) {
+      // Ice in the hold refines to fuel: sell before spending charts.
+      if (state.cargo.length > 0 && step({ type: 'sellCargo' })) continue;
       if (step({ type: 'dockFuel' })) continue;
       // Cannot afford the hop and cannot trade: head home if that is cheaper.
       const home = shortestPath(galaxy, state.current, HOME_ID);
-      if (home.path.length > 1 && state.fuel >= ((galaxy.adjacency[state.current] ?? []).find((n) => n.to === home.path[1])?.cost ?? Infinity)) {
+      if (home.path.length > 1 && state.fuel >= effectiveJumpCost(state, (galaxy.adjacency[state.current] ?? []).find((n) => n.to === home.path[1])?.cost ?? Infinity)) {
         step({ type: 'jump', to: home.path[1] });
         continue;
       }

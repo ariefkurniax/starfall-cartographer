@@ -1,18 +1,20 @@
 // Starfall Cartographer — boot, screens, HUD wiring and the autotest driver.
-// Rules live in ship.js, drawing in render.js; this file glues them to the DOM.
-// v2 UI: slim title banner (map stays visible), right-hand event/end sheets,
-// survey progress ring, a route planner with arrival-fuel verdicts, and
-// action buttons that always explain their price or why they are disabled.
+// Rules live in ship.js, drawing in render.js/viewport.js; this file glues
+// them to the DOM. v3 UI: hero title over a giant showcase world, a cockpit
+// viewport with the current planet large, cargo + upgrade HUD, illustrated
+// event sheets, a route planner with arrival-fuel verdicts, and action
+// buttons that always explain their price or why they are disabled.
 
-import { generateGalaxy, HOME_ID, ANOMALY_INFO } from './galaxy.js';
+import { CARGO_INFO, generateGalaxy, HOME_ID, ANOMALY_INFO, WONDER_DEFS } from './galaxy.js';
 import {
-  DOCK_FUEL_COST, DOCK_FUEL_GAIN, DOCK_HULL_COST, DOCK_HULL_GAIN, GOAL_CHARTED,
-  MAX_FUEL, MAX_HULL, SCAN_CHART_BONUS, applyAction, chartPayout, chartedCount,
-  createRun, gradeForScore, hazardDamage, legalActions, routeRecap, scoreOf,
-  starsForScore,
+  CARGO_CAP, DOCK_FUEL_COST, DOCK_FUEL_GAIN, DOCK_HULL_COST, DOCK_HULL_GAIN,
+  GOAL_CHARTED, MAX_FUEL, MAX_HULL, UPGRADE_DEFS, applyAction, chartPayout,
+  chartedCount, createRun, effectiveJumpCost, gradeForScore, hazardDamage,
+  legalActions, routeRecap, scanBonus, scoreOf, starsForScore,
 } from './ship.js';
 import { EVENT_DEFS, eventChoices, riddleFor } from './events.js';
 import { MapRenderer } from './render.js';
+import { drawEventArt, drawViewportScene } from './viewport.js';
 import { attachInput } from './input.js';
 import { planWinningRun, shortestPath } from './solver.js';
 import { performAction, stageShot } from './shots.js';
@@ -31,6 +33,11 @@ const ui = {
   hullNum: document.getElementById('hullNum'),
   hullFill: document.getElementById('hullFill'),
   chartsNum: document.getElementById('chartsNum'),
+  cargoNum: document.getElementById('cargoNum'),
+  cargoIcons: document.getElementById('cargoIcons'),
+  viewport: document.getElementById('viewport'),
+  viewportCaption: document.getElementById('viewportCaption'),
+  eventArt: document.getElementById('eventArt'),
   chartedNum: document.getElementById('chartedNum'),
   chartPips: document.getElementById('chartPips'),
   scoreNum: document.getElementById('scoreNum'),
@@ -67,8 +74,14 @@ const ui = {
   againBtn: document.getElementById('againBtn'),
   scanBtn: document.getElementById('scanBtn'),
   chartBtn: document.getElementById('chartBtn'),
+  sellBtn: document.getElementById('sellBtn'),
   dockFuelBtn: document.getElementById('dockFuelBtn'),
   dockHullBtn: document.getElementById('dockHullBtn'),
+  upgradeBtns: {
+    engine: document.getElementById('engineBtn'),
+    scanner: document.getElementById('scannerBtn'),
+    plating: document.getElementById('platingBtn'),
+  },
   helpBtn: document.getElementById('helpBtn'),
   helpCloseBtn: document.getElementById('helpCloseBtn'),
   restartBtn: document.getElementById('restartBtn'),
@@ -84,6 +97,19 @@ let toastTimer = null;
 
 const renderer = new MapRenderer(ui.canvas, galaxy);
 renderer.fast = fastMode;
+const viewportCtx = ui.viewport.getContext('2d');
+const eventArtCtx = ui.eventArt.getContext('2d');
+
+/** The title hero world: a ringed wonder if the galaxy has one, else any wonder. */
+function pickShowcase(g) {
+  const wonders = g.systems.filter((s) => s.wonder);
+  const ringed = wonders.find((s) => s.planetType === 'ringed');
+  if (ringed) return ringed.id;
+  if (wonders.length) return wonders[0].id;
+  const anyRinged = g.systems.find((s) => s.planetType === 'ringed');
+  return anyRinged ? anyRinged.id : HOME_ID;
+}
+renderer.showcaseId = pickShowcase(galaxy);
 
 function bestScore() {
   try {
@@ -122,6 +148,36 @@ function refreshSelection() {
   }
 }
 
+const PLANET_LABELS = {
+  station: 'home station', ringed: 'ringed world', banded: 'banded world',
+  cratered: 'cratered world', icy: 'ice world', lava: 'lava world',
+  terran: 'terran world', gas: 'gas giant',
+};
+
+function describeViewport() {
+  const here = galaxy.systems[state.current];
+  const bits = [here.wonder ? `<b>${here.name}</b>` : `<b>${here.name}</b> — ${PLANET_LABELS[here.planetType]}`];
+  if (here.wonder) {
+    bits.push(state.codex.includes(here.wonder)
+      ? `<span class="good">✧ ${WONDER_DEFS[here.wonder].name} logged ✓</span>`
+      : `✧ ${WONDER_DEFS[here.wonder].name} — scan to log (+2✦)`);
+  }
+  if (here.hazard > 0) {
+    bits.push(state.scanned[here.id]
+      ? `<span class="good">${here.hazardName.toLowerCase()} mapped ✓</span>`
+      : `<span class="warn">⚠ ${here.hazardName.toLowerCase()} unmapped</span>`);
+  } else if (here.id !== HOME_ID) {
+    bits.push('calm space');
+  }
+  if (here.cargo && here.id !== HOME_ID) {
+    const info = CARGO_INFO[here.cargo.type];
+    bits.push(state.cargoCollected[here.id]
+      ? `<span class="good">▦ ${info.label} loaded ✓</span>`
+      : `▦ ${info.label} ×${here.cargo.units} — scan to load`);
+  }
+  ui.viewportCaption.innerHTML = bits.join(' · ');
+}
+
 function describeSystem() {
   const here = galaxy.systems[state.current];
   const lines = [`<b>${here.name}</b>${here.id === HOME_ID ? ' — home berth (fuel tops up to 45)' : ''}`];
@@ -129,37 +185,44 @@ function describeSystem() {
     if (state.charted[here.id]) {
       lines.push('<span class="good">✓ Charted — gold ring on the map</span>');
     } else if (state.scanned[here.id]) {
-      lines.push(`Charting pays <span class="good">+${chartPayout(state, here)}✦</span> (incl. +${SCAN_CHART_BONUS} mapped bonus)`);
+      lines.push(`Charting pays <span class="good">+${chartPayout(state, here)}✦</span> (incl. +${scanBonus(state)} mapped bonus${here.wonder ? ' + wonder' : ''})`);
     } else if (here.hazard > 0) {
-      lines.push(`Charting pays +${here.chartYield}✦ — <span class="warn">⚠ ${here.hazardName}: unscanned charting −${hazardDamage(here.hazard)} hull</span>`);
+      lines.push(`Charting pays +${chartPayout(state, here)}✦ — <span class="warn">⚠ ${here.hazardName}: unscanned charting −${hazardDamage(here.hazard, Boolean(state.upgrades.plating))} hull</span>`);
     } else {
-      lines.push(`Charting pays +${here.chartYield}✦ · scan first for +${SCAN_CHART_BONUS}✦ bonus`);
+      lines.push(`Charting pays +${chartPayout(state, here)}✦ · scan first for +${scanBonus(state)}✦ bonus`);
     }
-    if (here.anomaly) {
-      lines.push(state.scanned[here.id]
-        ? `Anomaly ${ANOMALY_INFO[here.anomaly].icon} ${ANOMALY_INFO[here.anomaly].label} — collected`
-        : 'Anomaly: unscanned — press Scan to reveal it');
-    }
-    if (here.hazard > 0) {
-      lines.push(state.scanned[here.id]
-        ? `<span class="good">${here.hazardName} mapped safe ✓</span>`
-        : `<span class="warn">${here.hazardName} unmapped — scan to make charting safe</span>`);
+    const cargoBit = here.cargo
+      ? (state.cargoCollected[here.id]
+        ? `Cargo ${CARGO_INFO[here.cargo.type].icon} ${CARGO_INFO[here.cargo.type].label} ✓`
+        : `Cargo ${CARGO_INFO[here.cargo.type].icon} ${CARGO_INFO[here.cargo.type].label} ×${here.cargo.units} — scan to load`)
+      : null;
+    const wonderBit = here.wonder
+      ? (state.codex.includes(here.wonder)
+        ? `<span class="good">✧ ${WONDER_DEFS[here.wonder].name} logged</span>`
+        : `✧ ${WONDER_DEFS[here.wonder].name} — scan logs it (+2✦)`)
+      : null;
+    if (cargoBit && wonderBit) lines.push(`${cargoBit} · ${wonderBit}`);
+    else if (cargoBit) lines.push(cargoBit);
+    else if (wonderBit) lines.push(wonderBit);
+    if (here.anomaly && !state.scanned[here.id]) {
+      lines.push('Anomaly: unscanned — press Scan to reveal it');
     }
     if (here.eventType && !state.eventDone[here.id] && !state.pendingEvent) {
       lines.push(`Signal: ${EVENT_DEFS[here.eventType].icon} ${EVENT_DEFS[here.eventType].title} unresolved`);
     }
   } else {
-    lines.push(chartedCount(state) >= GOAL_CHARTED ? '<span class="good">Survey complete — welcome home!</span>' : 'Click a pulsing system to jump outward.');
+    lines.push(chartedCount(state) >= GOAL_CHARTED ? '<span class="good">Survey complete — welcome home!</span>' : 'Click a pulsing system to jump outward. Sell cargo and fit upgrades right here at dock.');
   }
   ui.systemInfo.innerHTML = lines.join('<br>');
 }
 
 function describePlanner() {
   const focusId = renderer.hoverId ?? renderer.selectedId;
-  const homeCost = shortestPath(galaxy, state.current, HOME_ID).cost;
+  const discount = state.upgrades.engine ? 1 : 0;
+  const homeCost = shortestPath(galaxy, state.current, HOME_ID, discount).cost;
   const head = '<span class="ptitle">Route planner</span><br>';
   if (state.status === 'win') {
-    ui.planner.innerHTML = `${head}<b>Survey complete — grade ${gradeForScore(scoreOf(state))}, score ${scoreOf(state)}.</b> The gold route is your voyage. New survey to chase S (5200).`;
+    ui.planner.innerHTML = `${head}<b>Survey complete — grade ${gradeForScore(scoreOf(state))}, score ${scoreOf(state)}.</b> New survey to chase S (6800).`;
     return;
   }
   if (state.status === 'lose') {
@@ -177,12 +240,13 @@ function describePlanner() {
   const target = galaxy.systems[focusId];
   const edge = (galaxy.adjacency[state.current] ?? []).find((n) => n.to === focusId);
   if (!edge) {
-    const path = shortestPath(galaxy, state.current, focusId);
+    const path = shortestPath(galaxy, state.current, focusId, discount);
     ui.planner.innerHTML = `${head}<b>${target.name}</b>: no direct route — ${path.path.length - 1} jumps, <b>${path.cost} fuel</b> total. Home is ${homeCost} fuel away.`;
     return;
   }
-  const arrival = state.fuel - edge.cost;
-  const homeFromTarget = shortestPath(galaxy, focusId, HOME_ID).cost;
+  const jumpCost = effectiveJumpCost(state, edge.cost);
+  const arrival = state.fuel - jumpCost;
+  const homeFromTarget = shortestPath(galaxy, focusId, HOME_ID, discount).cost;
   const payout = target.id !== HOME_ID && !state.charted[target.id] ? chartPayout(state, target) : 0;
   const chartsAfter = state.charts + payout;
   const dockFuel = Math.floor(chartsAfter / DOCK_FUEL_COST) * DOCK_FUEL_GAIN;
@@ -201,15 +265,18 @@ function describePlanner() {
     verdict = 'RISKY — may strand you';
     verdictClass = 'risky';
   }
-  const bits = [`<b>${target.name}</b>: jump <b>−${edge.cost} fuel</b> → arrive with <b>${arrival}</b>`];
+  const bits = [`<b>${target.name}</b>: <b>−${jumpCost}⛽</b>${state.upgrades.engine ? ' (engine)' : ''} → <b>${arrival}</b> left`];
   if (target.id === HOME_ID) bits.push('home berth tops fuel to 45');
   else if (state.charted[target.id]) bits.push('already charted ✓');
   else bits.push(`chart <b>+${payout}✦</b>${state.scanned[target.id] ? ' (mapped)' : ''}`);
+  if (target.wonder && !state.codex.includes(target.wonder)) bits.push(`✧ ${WONDER_DEFS[target.wonder].name} (+2✦ codex)`);
+  if (target.cargo && !state.cargoCollected[target.id]) bits.push(`▦ ${CARGO_INFO[target.cargo.type].label} ×${target.cargo.units}`);
   if (target.hazard > 0 && !state.charted[target.id]) {
-    bits.push(state.scanned[target.id] ? `${target.hazardName} mapped ✓` : `<span style="color:#ffb3c1">⚠ ${target.hazardName}: scan first</span>`);
+    const hazardShort = target.hazard === 2 ? 'reef' : 'debris';
+    bits.push(state.scanned[target.id] ? `${hazardShort} mapped ✓` : `<span style="color:#ffb3c1">⚠ ${hazardShort}: scan first</span>`);
   }
   if (target.eventType && !state.eventDone[target.id]) bits.push(`${EVENT_DEFS[target.eventType].icon} ${EVENT_DEFS[target.eventType].title}`);
-  bits.push(`home ${homeFromTarget} fuel`);
+  if (verdictClass !== 'safe') bits.push(`home ${homeFromTarget} fuel`);
   ui.planner.innerHTML = `${head}${bits.join(' · ')}<span class="verdict ${verdictClass}">${verdict}</span>`;
 }
 
@@ -222,29 +289,51 @@ function refreshButtons(legal, playing) {
   const here = galaxy.systems[state.current];
   ui.scanBtn.disabled = !(playing && can('scan'));
   if (can('scan')) {
-    buttonSub(ui.scanBtn, '◎ Scan (S)', here.hazard > 0 ? `Reveal anomaly · maps ⚠ ${here.hazardName} safe · +${SCAN_CHART_BONUS}✦ bonus` : `Reveal anomaly · +${SCAN_CHART_BONUS}✦ chart bonus`, 'good');
+    const cargoBit = here.cargo ? ` · loads ▦ ${CARGO_INFO[here.cargo.type].label} ×${here.cargo.units}` : '';
+    const wonderBit = here.wonder ? ` · ✧ logs ${WONDER_DEFS[here.wonder].name}` : '';
+    buttonSub(ui.scanBtn, '◎ Scan (S)', (here.hazard > 0 ? `Maps ⚠ ${here.hazardName} safe · +${scanBonus(state)}✦ bonus` : `Reveal anomaly · +${scanBonus(state)}✦ chart bonus`) + cargoBit + wonderBit, 'good');
   } else if (state.pendingEvent) buttonSub(ui.scanBtn, '◎ Scan (S)', 'Event first');
   else if (here.id === HOME_ID) buttonSub(ui.scanBtn, '◎ Scan (S)', 'Nothing to scan here');
   else buttonSub(ui.scanBtn, '◎ Scan (S)', 'Scanned ✓ collected');
 
   ui.chartBtn.disabled = !(playing && can('chart'));
   if (can('chart')) {
-    if (state.scanned[here.id]) buttonSub(ui.chartBtn, '✦ Chart (C)', `Pays +${chartPayout(state, here)}✦ incl. +${SCAN_CHART_BONUS} mapped bonus`, 'good');
-    else if (here.hazard > 0) buttonSub(ui.chartBtn, '✦ Chart (C)', `Pays +${here.chartYield}✦ — ⚠ unscanned hazard −${hazardDamage(here.hazard)} hull!`, 'warn');
-    else buttonSub(ui.chartBtn, '✦ Chart (C)', `Pays +${here.chartYield}✦ · scan first for +${SCAN_CHART_BONUS}✦`);
+    if (state.scanned[here.id]) buttonSub(ui.chartBtn, '✦ Chart (C)', `Pays +${chartPayout(state, here)}✦ incl. +${scanBonus(state)} mapped bonus${here.wonder ? ' + wonder' : ''}`, 'good');
+    else if (here.hazard > 0) buttonSub(ui.chartBtn, '✦ Chart (C)', `Pays +${chartPayout(state, here)}✦ — ⚠ unscanned hazard −${hazardDamage(here.hazard, Boolean(state.upgrades.plating))} hull!`, 'warn');
+    else buttonSub(ui.chartBtn, '✦ Chart (C)', `Pays +${chartPayout(state, here)}✦ · scan first for +${scanBonus(state)}✦`);
   } else if (state.pendingEvent) buttonSub(ui.chartBtn, '✦ Chart (C)', 'Event first');
   else if (here.id === HOME_ID) buttonSub(ui.chartBtn, '✦ Chart (C)', 'Can’t chart Home');
   else buttonSub(ui.chartBtn, '✦ Chart (C)', 'Charted ✓ gold ring');
 
+  ui.sellBtn.disabled = !(playing && can('sellCargo'));
+  if (can('sellCargo')) {
+    const gainCharts = state.cargo.reduce((sum, u) => sum + CARGO_INFO[u.type].charts, 0);
+    const gainFuel = state.cargo.reduce((sum, u) => sum + CARGO_INFO[u.type].fuel, 0);
+    buttonSub(ui.sellBtn, '▦ Sell (X)', `${state.cargo.length}/${CARGO_CAP} → +${gainCharts}✦${gainFuel ? ` +${gainFuel}⛽` : ''}`, 'good');
+  } else if (state.pendingEvent) buttonSub(ui.sellBtn, '▦ Sell (X)', 'Event first');
+  else buttonSub(ui.sellBtn, '▦ Sell (X)', 'Hold empty');
+
   ui.dockFuelBtn.disabled = !(playing && can('dockFuel'));
-  if (can('dockFuel')) buttonSub(ui.dockFuelBtn, `⛽ Fuel: ${DOCK_FUEL_COST}✦ → +${DOCK_FUEL_GAIN}`, `Costs ${DOCK_FUEL_COST * 100} score`);
-  else if (state.fuel >= MAX_FUEL) buttonSub(ui.dockFuelBtn, `⛽ Fuel: ${DOCK_FUEL_COST}✦ → +${DOCK_FUEL_GAIN}`, 'Tank full');
-  else buttonSub(ui.dockFuelBtn, `⛽ Fuel: ${DOCK_FUEL_COST}✦ → +${DOCK_FUEL_GAIN}`, `Need ${DOCK_FUEL_COST}✦ · have ${state.charts}✦`);
+  if (can('dockFuel')) buttonSub(ui.dockFuelBtn, `⛽ Fuel ${DOCK_FUEL_COST}✦`, `+${DOCK_FUEL_GAIN} fuel`);
+  else if (state.fuel >= MAX_FUEL) buttonSub(ui.dockFuelBtn, `⛽ Fuel ${DOCK_FUEL_COST}✦`, 'Tank full');
+  else buttonSub(ui.dockFuelBtn, `⛽ Fuel ${DOCK_FUEL_COST}✦`, `Need ${DOCK_FUEL_COST}✦`);
 
   ui.dockHullBtn.disabled = !(playing && can('dockHull'));
-  if (can('dockHull')) buttonSub(ui.dockHullBtn, `✚ Hull: ${DOCK_HULL_COST}✦ → +${DOCK_HULL_GAIN}`, `Costs ${DOCK_HULL_COST * 100} score`);
-  else if (state.hull >= MAX_HULL) buttonSub(ui.dockHullBtn, `✚ Hull: ${DOCK_HULL_COST}✦ → +${DOCK_HULL_GAIN}`, 'Hull perfect');
-  else buttonSub(ui.dockHullBtn, `✚ Hull: ${DOCK_HULL_COST}✦ → +${DOCK_HULL_GAIN}`, `Need ${DOCK_HULL_COST}✦ · have ${state.charts}✦`);
+  if (can('dockHull')) buttonSub(ui.dockHullBtn, `✚ Hull ${DOCK_HULL_COST}✦`, `+${DOCK_HULL_GAIN} hull`);
+  else if (state.hull >= MAX_HULL) buttonSub(ui.dockHullBtn, `✚ Hull ${DOCK_HULL_COST}✦`, 'Hull perfect');
+  else buttonSub(ui.dockHullBtn, `✚ Hull ${DOCK_HULL_COST}✦`, `Need ${DOCK_HULL_COST}✦`);
+
+  const shortBlurb = { engine: 'jumps −2 fuel', scanner: 'scan bonus +1✦', plating: 'damage halved' };
+  for (const [id, def] of Object.entries(UPGRADE_DEFS)) {
+    const btn = ui.upgradeBtns[id];
+    const canBuy = legal.some((a) => a.type === 'upgrade' && a.id === id);
+    btn.disabled = !(playing && canBuy);
+    btn.classList.toggle('fitted', Boolean(state.upgrades[id]));
+    if (state.upgrades[id]) buttonSub(btn, `${def.icon} ${def.name} ✓`, shortBlurb[id], 'good');
+    else if (canBuy) buttonSub(btn, `${def.icon} ${def.name} ${def.cost}✦`, shortBlurb[id], 'good');
+    else if (state.pendingEvent) buttonSub(btn, `${def.icon} ${def.name} ${def.cost}✦`, 'Event first');
+    else buttonSub(btn, `${def.icon} ${def.name} ${def.cost}✦`, `Need ${def.cost}✦`);
+  }
 }
 
 function refresh() {
@@ -255,24 +344,27 @@ function refresh() {
   ui.fuelFill.classList.toggle('low', state.fuel <= 20);
   ui.hullFill.classList.toggle('low', state.hull <= 30);
   ui.chartsNum.textContent = state.charts;
+  ui.cargoNum.textContent = `${state.cargo.length}/${CARGO_CAP}`;
+  ui.cargoIcons.textContent = state.cargo.map((u) => CARGO_INFO[u.type].icon).join(' ') || '—';
   const charted = chartedCount(state);
-  ui.chartedNum.textContent = `${charted}/${GOAL_CHARTED}`;
+  ui.chartedNum.textContent = charted > GOAL_CHARTED ? `${charted}★` : `${charted}/${GOAL_CHARTED}`;
   [...ui.chartPips.children].forEach((pip, i) => pip.classList.toggle('on', i < charted));
   ui.scoreNum.textContent = screen === 'title' ? 0 : scoreOf(state);
   const circumference = 163.4;
-  ui.progressRing.style.strokeDashoffset = String(circumference * (1 - charted / GOAL_CHARTED));
-  ui.progressText.textContent = `${charted}/${GOAL_CHARTED}`;
+  ui.progressRing.style.strokeDashoffset = String(circumference * (1 - Math.min(charted, GOAL_CHARTED) / GOAL_CHARTED));
+  ui.progressText.textContent = charted > GOAL_CHARTED ? `${charted}★` : `${charted}/${GOAL_CHARTED}`;
   if (state.status === 'win') {
     ui.progressNote.innerHTML = `Survey complete! Final grade <b>${gradeForScore(scoreOf(state))}</b> · score <b>${scoreOf(state)}</b>.`;
     ui.gradeChip.textContent = `FINAL GRADE ${gradeForScore(scoreOf(state))}`;
   } else if (charted >= GOAL_CHARTED) {
-    const homeCost = shortestPath(galaxy, state.current, HOME_ID).cost;
+    const homeCost = shortestPath(galaxy, state.current, HOME_ID, state.upgrades.engine ? 1 : 0).cost;
     ui.progressNote.innerHTML = `<b>Survey complete — fly home!</b> Home is <b>${homeCost} fuel</b> away (follow the dashed gold path). Docking home now = grade <b>${gradeForScore(scoreOf(state))}</b>.`;
     ui.gradeChip.textContent = `HOME NOW = GRADE ${gradeForScore(scoreOf(state))}`;
   } else {
-    ui.progressNote.innerHTML = `Chart <b>${GOAL_CHARTED - charted} more</b>, then fly home. Score <b>${scoreOf(state)}</b> — S needs 5200.`;
-    ui.gradeChip.textContent = `SURVEY ${charted}/${GOAL_CHARTED} · SCORE ${scoreOf(state)}`;
+    ui.progressNote.innerHTML = `Chart <b>${GOAL_CHARTED - charted} more</b>, then fly home. Score <b>${scoreOf(state)}</b> — S needs 6800.`;
+    ui.gradeChip.textContent = `SURVEY ${Math.min(charted, GOAL_CHARTED)}/${GOAL_CHARTED} · SCORE ${scoreOf(state)}`;
   }
+  renderer.titleMode = screen === 'title';
   renderer.interactive = (screen === 'play' && !state.pendingEvent) || screen === 'title';
   ui.currentName.textContent = galaxy.systems[state.current].name;
   ui.seedLabel.textContent = seed;
@@ -280,11 +372,12 @@ function refresh() {
   const playing = screen === 'play' && state.status === 'playing' && !renderer.flying;
   refreshButtons(legal, playing);
   ui.log.innerHTML = state.log
-    .slice(-5)
+    .slice(-4)
     .map((e) => `<li class="${e.kind}">${e.text}</li>`)
     .join('');
   ui.log.scrollTop = ui.log.scrollHeight;
   refreshSelection();
+  describeViewport();
   describeSystem();
   describePlanner();
   // Event sheet.
@@ -304,7 +397,7 @@ function refresh() {
       btn.addEventListener('click', () => doAction({ type: 'event', choice: choice.id }));
       ui.eventChoices.appendChild(btn);
     }
-    ui.eventShipNow.innerHTML = `Starfall now: <b>⛽ ${state.fuel} fuel</b> · <b>✚ ${state.hull} hull</b> · <b>✦ ${state.charts} charts</b> · charted <b>${charted}/${GOAL_CHARTED}</b>. After this: scan + chart ${here.name} (+${chartPayout(state, here)}✦).`;
+    ui.eventShipNow.innerHTML = `Starfall now: <b>⛽ ${state.fuel} fuel</b> · <b>✚ ${state.hull} hull</b> · <b>✦ ${state.charts} charts</b> · <b>▦ cargo ${state.cargo.length}/${CARGO_CAP}</b> · charted <b>${charted}/${GOAL_CHARTED}</b>. After this: scan + chart ${here.name} (+${chartPayout(state, here)}✦).`;
     ui.eventOverlay.hidden = false;
   } else {
     ui.eventOverlay.hidden = true;
@@ -335,15 +428,20 @@ function showEnd() {
       : `Stranded at ${galaxy.systems[state.current].name}: no fuel for a jump and nothing left to trade.`;
     sfx.lose();
   }
+  const fitted = Object.entries(UPGRADE_DEFS).filter(([id]) => state.upgrades[id]).map(([, def]) => def.name);
   ui.endBreakdown.innerHTML = [
     ['Star charts', `${state.charts} × 100 = ${state.charts * 100}`],
     ['Hull remaining', state.hull],
     ['Fuel remaining', state.fuel],
-    ['Systems charted', `${chartedCount(state)}/${GOAL_CHARTED}`],
+    ...(state.cargo.length ? [['Cargo aboard', `${state.cargo.length} × 50 = ${state.cargo.length * 50}`]] : []),
+    ['Cargo sold', `${state.cargoSold} units`],
+    ['Wonders', state.codex.length ? state.codex.map((w) => `✧ ${WONDER_DEFS[w].name}`).join(', ') : 'none'],
+    ['Upgrades', fitted.length ? fitted.join(', ') : 'none'],
+    ['Systems charted', `${chartedCount(state)} (goal ${GOAL_CHARTED})`],
     ['Final score', score],
   ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
   ui.endRoute.innerHTML = `<b>Your route (gold on the map):</b> ${routeRecap(state, galaxy).join(' → ')}`;
-  ui.endDiscoveries.innerHTML = `<b>Discoveries logged:</b> ${state.discoveries.length} — every scan, chart and event is in the discovery log.`;
+  ui.endDiscoveries.innerHTML = `<b>Discoveries logged:</b> ${state.discoveries.length} — every scan, chart, cargo sale and event is in the discovery log.`;
   ui.endOverlay.hidden = false;
 }
 
@@ -353,7 +451,7 @@ function feedbackSound(actionType) {
   if (fb.kind === 'bad') sfx.bad();
   else if (actionType === 'scan') sfx.scan();
   else if (actionType === 'chart') sfx.chart();
-  else if (actionType === 'dockFuel' || actionType === 'dockHull') sfx.dock();
+  else if (actionType === 'dockFuel' || actionType === 'dockHull' || actionType === 'sellCargo' || actionType === 'upgrade') sfx.dock();
   else if (fb.kind === 'good') sfx.good();
 }
 
@@ -364,10 +462,20 @@ function applyAndRefresh(action) {
   if (action.type === 'scan') {
     renderer.ping(state.current);
     const here = galaxy.systems[state.current];
-    renderer.floatText(state.current, `◎ ${ANOMALY_INFO[here.anomaly].effect.toUpperCase()}`, '#aef3ff');
+    const fb = state.lastFeedback;
+    if (fb?.wonder) renderer.floatText(state.current, `✧ WONDER LOGGED +2✦`, '#ffd166');
+    else if (fb?.cargoGained > 0) renderer.floatText(state.current, `▦ +${fb.cargoGained} ${CARGO_INFO[here.cargo.type].label.toUpperCase()} CARGO`, '#aef3ff');
+    else renderer.floatText(state.current, `◎ ${ANOMALY_INFO[here.anomaly].effect.toUpperCase()}`, '#aef3ff');
   }
   if (action.type === 'chart' && state.lastFeedback?.payout) {
     renderer.stamp(state.current, state.lastFeedback.payout);
+  }
+  if (action.type === 'sellCargo') {
+    renderer.floatText(state.current, `▦ CARGO SOLD +${state.lastFeedback.charts}✦`, '#7bed9f');
+  }
+  if (action.type === 'upgrade') {
+    const def = UPGRADE_DEFS[action.id];
+    renderer.floatText(state.current, `${def.icon} ${def.name.toUpperCase()} FITTED`, '#ffd166');
   }
   if (action.type === 'jump') sfx.arrive();
   feedbackSound(action.type);
@@ -380,8 +488,9 @@ function doAction(action) {
   if (renderer.flying) return;
   if (action.type === 'jump') {
     const edge = (galaxy.adjacency[state.current] ?? []).find((n) => n.to === action.to);
-    if (!edge || edge.cost > state.fuel || state.pendingEvent) {
-      if (edge && edge.cost > state.fuel) showToast(`Not enough fuel: that jump costs ${edge.cost} fuel. Dock charts or pick a cheaper route.`, 'bad');
+    const cost = edge ? effectiveJumpCost(state, edge.cost) : Infinity;
+    if (!edge || cost > state.fuel || state.pendingEvent) {
+      if (edge && cost > state.fuel) showToast(`Not enough fuel: that jump costs ${cost} fuel. Sell cargo, dock charts, or pick a cheaper route.`, 'bad');
       return;
     }
     sfx.jump();
@@ -404,6 +513,7 @@ function newRun(newSeed) {
   galaxy = generateGalaxy(seed);
   state = createRun(galaxy);
   renderer.setGalaxy(galaxy);
+  renderer.showcaseId = pickShowcase(galaxy);
   renderer.selectedId = null;
   renderer.hoverId = null;
   screen = 'play';
@@ -419,8 +529,12 @@ ui.startBtn.addEventListener('click', startGame);
 ui.againBtn.addEventListener('click', () => newRun(randomSeed()));
 ui.scanBtn.addEventListener('click', () => doAction({ type: 'scan' }));
 ui.chartBtn.addEventListener('click', () => doAction({ type: 'chart' }));
+ui.sellBtn.addEventListener('click', () => doAction({ type: 'sellCargo' }));
 ui.dockFuelBtn.addEventListener('click', () => doAction({ type: 'dockFuel' }));
 ui.dockHullBtn.addEventListener('click', () => doAction({ type: 'dockHull' }));
+for (const [id, btn] of Object.entries(ui.upgradeBtns)) {
+  btn.addEventListener('click', () => doAction({ type: 'upgrade', id }));
+}
 ui.helpBtn.addEventListener('click', () => { ui.helpOverlay.hidden = false; });
 ui.helpCloseBtn.addEventListener('click', () => { ui.helpOverlay.hidden = true; });
 ui.restartBtn.addEventListener('click', () => newRun(seed));
@@ -468,17 +582,26 @@ attachInput(ui.canvas, () => galaxy, {
       doAction({ type: 'jump', to: renderer.selectedId });
     } else if (key === 's' || key === 'S') doAction({ type: 'scan' });
     else if (key === 'c' || key === 'C') doAction({ type: 'chart' });
+    else if (key === 'x' || key === 'X') doAction({ type: 'sellCargo' });
+    else if (key === '1') doAction({ type: 'upgrade', id: 'engine' });
+    else if (key === '2') doAction({ type: 'upgrade', id: 'scanner' });
+    else if (key === '3') doAction({ type: 'upgrade', id: 'plating' });
     else if (key === 'd' || key === 'D') {
       const legal = legalActions(state, galaxy);
-      if (legal.some((a) => a.type === 'dockFuel')) doAction({ type: 'dockFuel' });
+      if (legal.some((a) => a.type === 'sellCargo')) doAction({ type: 'sellCargo' });
+      else if (legal.some((a) => a.type === 'dockFuel')) doAction({ type: 'dockFuel' });
       else if (legal.some((a) => a.type === 'dockHull')) doAction({ type: 'dockHull' });
-      else showToast('Docking needs charts: 2✦ for fuel, 3✦ for hull.', 'info');
+      else showToast('Docking needs charts: 2✦ for fuel, 3✦ for hull — or cargo to sell.', 'info');
     }
   },
 });
 
 function frame(now) {
   renderer.draw(state, now);
+  drawViewportScene(viewportCtx, ui.viewport.width, ui.viewport.height, galaxy, state, renderer.lastNow);
+  if (state.pendingEvent && screen === 'play') {
+    drawEventArt(eventArtCtx, ui.eventArt.width, ui.eventArt.height, state.pendingEvent, galaxy.systems[state.current], renderer.lastNow);
+  }
   requestAnimationFrame(frame);
 }
 

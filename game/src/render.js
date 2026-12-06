@@ -1,13 +1,15 @@
-// Canvas rendering v2: nebula depth, seven planet types, a big detailed
+// Canvas rendering v3: nebula depth, seven planet types, a big detailed
 // Starfall with engine trail, traveled-route waypoints, fuel-cost badges,
-// hazard/anomaly/event markers, route preview with arrival fuel, a guided
-// path home once the survey is complete, scan sweeps and chart stamps.
-// Drawing only — rules live in ship.js. Everything is code-drawn; no assets.
+// hazard/anomaly/event/wonder/cargo markers, route preview with arrival
+// fuel, a guided path home, scan sweeps, chart stamps — and a title-screen
+// hero scene (giant showcase world, hyperspace arc) so the cover reads as
+// exploration, not bookkeeping. Drawing only — rules live in ship.js.
 
-import { HOME_ID, ANOMALY_INFO } from './galaxy.js';
+import { CARGO_INFO, HOME_ID, ANOMALY_INFO, WONDER_DEFS } from './galaxy.js';
 import { mulberry32 } from './random.js';
 import { shortestPath } from './solver.js';
-import { GOAL_CHARTED, chartedCount } from './ship.js';
+import { GOAL_CHARTED, chartPayout, chartedCount, effectiveJumpCost, scanBonus } from './ship.js';
+import { drawPlanetDisc, drawShipSilhouette, drawWonderArt } from './viewport.js';
 
 export const MAP_W = 920;
 export const MAP_H = 640;
@@ -15,7 +17,7 @@ const PAD = 52;
 const PAD_TOP = 118; // leaves the top strip clear for the title banner
 const PAD_BOT = 48;
 
-const EVENT_ICONS = { derelict: '⚠', storm: '☀', comet: '☄', beacon: '◉' };
+const EVENT_ICONS = { derelict: '⚠', storm: '☀', comet: '☄', beacon: '◉', distress: '⚑' };
 
 /** Pixel position of a system on the canvas. */
 export function systemPixel(system) {
@@ -69,6 +71,9 @@ export class MapRenderer {
     // While a modal covers the map, main.js turns interactivity off so cost
     // badges and pulses do not peek out clipped from behind the panel.
     this.interactive = true;
+    // Title screen: hero scene instead of the working map (main.js sets it).
+    this.titleMode = false;
+    this.showcaseId = null;
   }
 
   setGalaxy(galaxy) {
@@ -117,14 +122,14 @@ export class MapRenderer {
     this.stamps.push({ systemId, start: this.lastNow, payout });
     const p = systemPixel(this.galaxy.systems[systemId]);
     if (this.fast) this.floaters = [];
-    this.floaters.push({ x: p.x - 16, y: p.y - this.galaxy.systems[systemId].radius - 36, text: `+${payout}✦ CHARTED`, color: '#ffd166', start: this.lastNow });
+    this.floaters.push({ x: p.x - 26, y: p.y - this.galaxy.systems[systemId].radius - 56, text: `+${payout}✦ CHARTED`, color: '#ffd166', start: this.lastNow });
   }
 
   floatText(systemId, text, color = '#aef3ff') {
     const sys = this.galaxy.systems[systemId];
     const p = systemPixel(sys);
     if (this.fast) this.floaters = [];
-    this.floaters.push({ x: p.x - 16, y: p.y - sys.radius - 36, text, color, start: this.lastNow });
+    this.floaters.push({ x: p.x - 26, y: p.y - sys.radius - 56, text, color, start: this.lastNow });
   }
 
   /** Drop all transient effects (used to stage a clean win frame). */
@@ -179,87 +184,9 @@ export class MapRenderer {
       ctx.arc(t.x, t.y, 2 + f * 4, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.save();
-    ctx.translate(pos.x, pos.y);
-    ctx.rotate(pos.angle);
-    ctx.scale(2.05, 2.05);
-    // Engine flame: layered teardrops that flicker with thrust.
-    const flicker = 0.82 + Math.sin(now / 30) * 0.22;
-    const flameLen = 15 * pos.thrust * flicker + 4;
-    const grad = ctx.createLinearGradient(-8, 0, -8 - flameLen, 0);
-    grad.addColorStop(0, 'rgba(255,245,190,0.98)');
-    grad.addColorStop(0.35, 'rgba(255,170,60,0.9)');
-    grad.addColorStop(0.75, 'rgba(255,90,40,0.55)');
-    grad.addColorStop(1, 'rgba(255,80,40,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(-7, -3.6);
-    ctx.lineTo(-8 - flameLen, 0);
-    ctx.lineTo(-7, 3.6);
-    ctx.closePath();
-    ctx.fill();
-    // Wings.
-    ctx.fillStyle = '#8fa5e8';
-    ctx.strokeStyle = '#2b3a75';
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(-2, -3);
-    ctx.lineTo(-10, -11);
-    ctx.lineTo(-6, -11.5);
-    ctx.lineTo(-4, -4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-2, 3);
-    ctx.lineTo(-10, 11);
-    ctx.lineTo(-6, 11.5);
-    ctx.lineTo(-4, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Hull: a sleek survey dart with panel lines and a gold canopy.
-    const hullGrad = ctx.createLinearGradient(0, -7, 0, 7);
-    hullGrad.addColorStop(0, '#ffffff');
-    hullGrad.addColorStop(0.5, '#dbe4ff');
-    hullGrad.addColorStop(1, '#93a7e8');
-    ctx.fillStyle = hullGrad;
-    ctx.strokeStyle = '#ffd166';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(15, 0);
-    ctx.lineTo(2, -5.4);
-    ctx.lineTo(-6, -6.4);
-    ctx.lineTo(-8.5, 0);
-    ctx.lineTo(-6, 6.4);
-    ctx.lineTo(2, 5.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(43,58,117,0.55)';
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    ctx.moveTo(2, -5.4);
-    ctx.lineTo(1, 5.4);
-    ctx.moveTo(-4, -6);
-    ctx.lineTo(-4.5, 6);
-    ctx.stroke();
-    // Canopy + sensor dome.
-    ctx.fillStyle = '#ffd166';
-    ctx.beginPath();
-    ctx.ellipse(6, 0, 4.2, 2.6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fff6d8';
-    ctx.beginPath();
-    ctx.ellipse(7.2, -0.7, 1.8, 1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#7bdff2';
-    ctx.beginPath();
-    ctx.arc(-1, 0, 1.7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    drawShipSilhouette(ctx, pos.x, pos.y, pos.angle, 2.05, pos.thrust, now);
     // Name tag so the ship reads as the player's vessel at a glance.
-    ctx.font = 'bold 11px "Segoe UI", Arial, sans-serif';
+    ctx.font = 'bold 11.5px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'center';
     const tag = 'STARFALL';
     const w = ctx.measureText(tag).width + 12;
@@ -274,147 +201,7 @@ export class MapRenderer {
   }
 
   drawPlanet(sys, p, now) {
-    const { ctx } = this;
-    const r = sys.radius;
-    // Atmosphere glow.
-    const glow = ctx.createRadialGradient(p.x, p.y, r * 0.6, p.x, p.y, r * 2.1);
-    glow.addColorStop(0, 'rgba(255,255,255,0.10)');
-    glow.addColorStop(0.45, 'rgba(160,190,255,0.06)');
-    glow.addColorStop(1, 'rgba(120,150,255,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r * 2.1, 0, Math.PI * 2);
-    ctx.fill();
-    // Ring behind the disc (ringed worlds + home station).
-    if (sys.planetType === 'ringed' || sys.planetType === 'station') {
-      ctx.strokeStyle = sys.planetType === 'station' ? 'rgba(255,209,102,0.85)' : 'rgba(220,230,255,0.55)';
-      ctx.lineWidth = sys.planetType === 'station' ? 3 : 4.5;
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y, r * 1.75, r * 0.52, -0.32, Math.PI * 0.95, Math.PI * 2.05);
-      ctx.stroke();
-    }
-    // Base disc with lit limb.
-    const grad = ctx.createRadialGradient(p.x - r * 0.42, p.y - r * 0.42, 2, p.x, p.y, r);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.28, sys.color);
-    grad.addColorStop(1, '#0d1738');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fill();
-    // Surface detail per planet type, clipped to the disc.
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.clip();
-    const rng = mulberry32(sys.id * 977 + 13);
-    if (sys.planetType === 'banded' || sys.planetType === 'gas') {
-      for (let i = 0; i < 5; i++) {
-        const y = p.y - r + (i + 0.5) * (r * 0.4);
-        ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.16)' : 'rgba(10,16,48,0.20)';
-        ctx.beginPath();
-        ctx.ellipse(p.x, y, r, r * 0.16, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (sys.planetType === 'gas') {
-        ctx.fillStyle = 'rgba(255,120,90,0.5)';
-        ctx.beginPath();
-        ctx.ellipse(p.x + r * 0.3, p.y + r * 0.25, r * 0.3, r * 0.17, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (sys.planetType === 'cratered') {
-      for (let i = 0; i < 7; i++) {
-        const cx = p.x + (rng() - 0.5) * r * 1.3;
-        const cy = p.y + (rng() - 0.5) * r * 1.3;
-        const cr = 2 + rng() * r * 0.2;
-        ctx.fillStyle = 'rgba(10,16,48,0.35)';
-        ctx.beginPath();
-        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-    } else if (sys.planetType === 'icy') {
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y - r * 0.72, r * 0.62, r * 0.3, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.moveTo(p.x - r * 0.6 + rng() * r * 0.4, p.y - r * 0.2 + i * r * 0.3);
-        ctx.lineTo(p.x + r * 0.2 + rng() * r * 0.4, p.y - r * 0.1 + i * r * 0.3);
-        ctx.stroke();
-      }
-    } else if (sys.planetType === 'lava') {
-      ctx.strokeStyle = 'rgba(255,140,40,0.85)';
-      ctx.lineWidth = 1.8;
-      for (let i = 0; i < 4; i++) {
-        ctx.beginPath();
-        let x = p.x - r * 0.7 + rng() * r * 0.5;
-        let y = p.y - r * 0.6 + rng() * r * 1.1;
-        ctx.moveTo(x, y);
-        for (let j = 0; j < 3; j++) {
-          x += r * 0.3;
-          y += (rng() - 0.5) * r * 0.4;
-          ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-      ctx.fillStyle = 'rgba(255,190,80,0.7)';
-      ctx.beginPath();
-      ctx.arc(p.x + r * 0.25, p.y - r * 0.2, r * 0.14, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (sys.planetType === 'terran') {
-      ctx.fillStyle = 'rgba(90,220,140,0.5)';
-      for (let i = 0; i < 4; i++) {
-        ctx.beginPath();
-        ctx.ellipse(p.x + (rng() - 0.5) * r * 1.1, p.y + (rng() - 0.5) * r * 1.1, r * (0.2 + rng() * 0.25), r * (0.14 + rng() * 0.18), rng() * 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.beginPath();
-      ctx.ellipse(p.x - r * 0.2, p.y - r * 0.35, r * 0.45, r * 0.13, -0.3, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (sys.planetType === 'station') {
-      ctx.strokeStyle = 'rgba(255,240,200,0.8)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(p.x - r * 0.8, p.y);
-      ctx.lineTo(p.x + r * 0.8, p.y);
-      ctx.moveTo(p.x, p.y - r * 0.8);
-      ctx.lineTo(p.x, p.y + r * 0.8);
-      ctx.stroke();
-      const blink = Math.sin(now / 280) > 0 ? '#ff5a6e' : 'rgba(255,90,110,0.25)';
-      ctx.fillStyle = blink;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y - r * 0.8, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Terminator shadow for depth.
-    const shade = ctx.createRadialGradient(p.x - r * 0.5, p.y - r * 0.5, r * 0.2, p.x, p.y, r * 1.05);
-    shade.addColorStop(0.55, 'rgba(0,0,10,0)');
-    shade.addColorStop(1, 'rgba(0,0,12,0.42)');
-    ctx.fillStyle = shade;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    // Ring front arc + rim.
-    if (sys.planetType === 'ringed' || sys.planetType === 'station') {
-      ctx.strokeStyle = sys.planetType === 'station' ? 'rgba(255,209,102,0.95)' : 'rgba(235,242,255,0.75)';
-      ctx.lineWidth = sys.planetType === 'station' ? 3 : 4.5;
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y, r * 1.75, r * 0.52, -0.32, Math.PI * 0.05, Math.PI * 0.95);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.stroke();
+    drawPlanetDisc(this.ctx, sys, p.x, p.y, sys.radius, now);
   }
 
   badge(x, y, text, fill, stroke, fg = '#eef2ff', fontSize = 13) {
@@ -432,6 +219,118 @@ export class MapRenderer {
     ctx.textAlign = 'center';
     ctx.fillText(text, x, y + fontSize * 0.36);
     return w;
+  }
+
+  /**
+   * Title-screen hero: the working map dimmed behind a giant showcase world,
+   * a hyperspace arc with numbered waypoints, and the Starfall flying it —
+   * exploration first, bookkeeping second.
+   */
+  drawTitleHero(state, now) {
+    const { ctx, galaxy } = this;
+    // Dimmed map underneath: routes and worlds as a star chart backdrop.
+    ctx.strokeStyle = 'rgba(95,118,190,0.22)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 7]);
+    for (const e of galaxy.edges) {
+      const a = systemPixel(galaxy.systems[e.a]);
+      const b = systemPixel(galaxy.systems[e.b]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.5;
+    for (const sys of galaxy.systems) {
+      const p = systemPixel(sys);
+      drawPlanetDisc(ctx, sys, p.x, p.y, sys.radius, now);
+    }
+    ctx.globalAlpha = 1;
+    const home = systemPixel(galaxy.systems[HOME_ID]);
+    const showcase = galaxy.systems[this.showcaseId ?? HOME_ID];
+    const hx = MAP_W * 0.665;
+    const hy = MAP_H * 0.56;
+    const hr = 104;
+    // Hyperspace arc from Home Port to the showcase world.
+    const ex = hx - hr * 1.18;
+    const ey = hy - hr * 0.42;
+    const cx = (home.x + ex) / 2;
+    const cy = Math.min(home.y, ey) - 95;
+    const arcPoint = (t) => ({
+      x: (1 - t) * (1 - t) * home.x + 2 * (1 - t) * t * cx + t * t * ex,
+      y: (1 - t) * (1 - t) * home.y + 2 * (1 - t) * t * cy + t * t * ey,
+    });
+    ctx.strokeStyle = 'rgba(255,209,102,0.3)';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(home.x, home.y);
+    ctx.quadraticCurveTo(cx, cy, ex, ey);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,209,102,0.95)';
+    ctx.lineWidth = 3.2;
+    ctx.setLineDash([12, 7]);
+    ctx.lineDashOffset = -now / 36;
+    ctx.beginPath();
+    ctx.moveTo(home.x, home.y);
+    ctx.quadraticCurveTo(cx, cy, ex, ey);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+    // Numbered waypoints along the arc.
+    [0.18, 0.4, 0.78].forEach((t, i) => {
+      const p = arcPoint(t);
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3a2a05';
+      ctx.font = 'bold 12.5px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(i + 1), p.x, p.y + 4.3);
+    });
+    // Engine trail dots behind the ship on the arc.
+    for (let i = 0; i < 9; i++) {
+      const p = arcPoint(0.54 - i * 0.022);
+      ctx.fillStyle = `rgba(255,${150 + i * 8},80,${(0.5 - i * 0.05).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5.5 - i * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const sp = arcPoint(0.56);
+    const ahead = arcPoint(0.61);
+    drawShipSilhouette(ctx, sp.x, sp.y, Math.atan2(ahead.y - sp.y, ahead.x - sp.x), 3.3, 0.95, now);
+    // The showcase world itself, with its wonder art.
+    drawPlanetDisc(ctx, showcase, hx, hy, hr, now);
+    if (showcase.wonder) drawWonderArt(ctx, showcase.wonder, hx, hy, hr, now);
+    // Caption pill under the hero world.
+    const caption = showcase.wonder
+      ? `${showcase.name} — ✧ ${WONDER_DEFS[showcase.wonder].name}`
+      : `${showcase.name} — ${showcase.planetType} world`;
+    ctx.font = 'bold 19px "Segoe UI", Arial, sans-serif';
+    const cw = ctx.measureText(caption).width + 30;
+    ctx.fillStyle = 'rgba(4,7,22,0.9)';
+    roundRect(ctx, hx - cw / 2, hy + hr + 14, cw, 32, 16);
+    ctx.fill();
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.fillStyle = '#ffd166';
+    ctx.textAlign = 'center';
+    ctx.fillText(caption, hx, hy + hr + 36);
+    // Galaxy promise strip, bottom-left.
+    ctx.font = 'bold 14.5px "Segoe UI", Arial, sans-serif';
+    const promise = '12 systems · ✧ 3 wonders · ▦ cargo in the deep · 5 charts to win';
+    const pw = ctx.measureText(promise).width + 26;
+    ctx.fillStyle = 'rgba(4,7,22,0.85)';
+    roundRect(ctx, 12, MAP_H - 44, pw, 30, 15);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(123,223,242,0.6)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#c9f4ff';
+    ctx.textAlign = 'left';
+    ctx.fillText(promise, 25, MAP_H - 24);
   }
 
   draw(state, rawNow = performance.now()) {
@@ -476,20 +375,24 @@ export class MapRenderer {
         ctx.stroke();
       }
     }
+    if (this.titleMode) {
+      this.drawTitleHero(state, now);
+      return;
+    }
     const traveled = new Map();
     for (let i = 1; i < state.route.length; i++) {
       const a = Math.min(state.route[i - 1], state.route[i]);
       const b = Math.max(state.route[i - 1], state.route[i]);
       traveled.set(`${a}-${b}`, i);
     }
-    const reachable = new Map((galaxy.adjacency[state.current] ?? []).map((n) => [n.to, n.cost]));
+    const reachable = new Map((galaxy.adjacency[state.current] ?? []).map((n) => [n.to, effectiveJumpCost(state, n.cost)]));
     const playing = state.status === 'playing' && !this.flying && this.interactive;
     const focusId = this.hoverId ?? this.selectedId;
     const previewId = playing && focusId !== null && reachable.has(focusId) ? focusId : null;
     // Guided path home once the survey goal is met.
     let homePath = null;
     if (chartedCount(state) >= GOAL_CHARTED && state.current !== HOME_ID && state.status === 'playing') {
-      homePath = shortestPath(galaxy, state.current, HOME_ID).path;
+      homePath = shortestPath(galaxy, state.current, HOME_ID, state.upgrades.engine ? 1 : 0).path;
     }
     const homeEdges = new Set();
     if (homePath) {
@@ -498,6 +401,9 @@ export class MapRenderer {
       }
     }
     const legBadges = [];
+    const payBadges = [];
+    const namePills = [];
+    const waypointDots = [];
     // Routes.
     for (const e of galaxy.edges) {
       const a = systemPixel(galaxy.systems[e.a]);
@@ -541,18 +447,11 @@ export class MapRenderer {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineDashOffset = 0;
-      // Waypoint number on traveled legs.
+      // Waypoint number on traveled legs (painted after the worlds so a
+      // planet disc never swallows a number; nudged off the leg line so it
+      // clears name pills at the leg's ends).
       if (isTraveled) {
-        const mx = (a.x + b.x) / 2;
-        const my = (a.y + b.y) / 2;
-        ctx.fillStyle = '#ffd166';
-        ctx.beginPath();
-        ctx.arc(mx, my, 9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#3a2a05';
-        ctx.font = 'bold 11px Arial, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(String(traveled.get(key)), mx, my + 3.8);
+        waypointDots.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y, n: traveled.get(key) });
       }
       // Fuel-cost badge on reachable legs (preview leg gets arrival fuel too).
       // Candidate spots along the leg are scored against planet labels, planet
@@ -587,12 +486,13 @@ export class MapRenderer {
             if (!best || score > best.score) best = { x: cx, y: cy, score };
           }
         }
+        const legCost = effectiveJumpCost(state, e.cost);
         if (isPreview) {
-          const left = state.fuel - e.cost;
-          legBadges.push({ x: best.x, y: best.y, text: `−${e.cost} fuel → ${left} left`, fill: left >= 0 ? 'rgba(8,40,30,0.95)' : 'rgba(52,10,22,0.95)', stroke: left >= 0 ? '#2ed573' : '#ff5a6e', fg: left >= 0 ? '#c9ffe0' : '#ffb3c1', size: 13.5 });
+          const left = state.fuel - legCost;
+          legBadges.push({ x: best.x, y: best.y, text: `−${legCost} fuel → ${left} left`, fill: left >= 0 ? 'rgba(8,40,30,0.95)' : 'rgba(52,10,22,0.95)', stroke: left >= 0 ? '#2ed573' : '#ff5a6e', fg: left >= 0 ? '#c9ffe0' : '#ffb3c1', size: 14 });
         } else {
-          const afford = e.cost <= state.fuel;
-          legBadges.push({ x: best.x, y: best.y, text: afford ? `${e.cost} fuel` : `${e.cost} fuel ✕`, fill: afford ? 'rgba(8,30,44,0.92)' : 'rgba(52,10,22,0.92)', stroke: afford ? '#7bdff2' : '#ff5a6e', fg: afford ? '#aef3ff' : '#ffb3c1', size: 12.5 });
+          const afford = legCost <= state.fuel;
+          legBadges.push({ x: best.x, y: best.y, text: afford ? `${legCost} fuel` : `${legCost} fuel ✕`, fill: afford ? 'rgba(8,30,44,0.92)' : 'rgba(52,10,22,0.92)', stroke: afford ? '#7bdff2' : '#ff5a6e', fg: afford ? '#aef3ff' : '#ffb3c1', size: 13 });
         }
       }
     }
@@ -712,10 +612,28 @@ export class MapRenderer {
           ctx.fillText('!', hx, hy + 4.5);
         }
       }
+      // Wonder marker: gold star badge above the world until logged, then a
+      // green-ringed star. Wonders are detectable from afar, like events.
+      if (sys.wonder) {
+        const wx = p.x;
+        const wy = p.y - r - 15;
+        const logged = state.codex.includes(sys.wonder);
+        ctx.fillStyle = logged ? 'rgba(8,40,30,0.95)' : 'rgba(58,42,5,0.95)';
+        ctx.beginPath();
+        ctx.arc(wx, wy, 11.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = logged ? '#2ed573' : '#ffd166';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.fillStyle = logged ? '#7bed9f' : '#ffd166';
+        ctx.font = 'bold 13px Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('✧', wx, wy + 4.6);
+      }
       // Anomaly badge: revealed icon after scan, faint ? after a visit.
       if (sys.anomaly) {
-        const ax = p.x - r - 8;
-        const ay = p.y - r - 6;
+        const ax = p.x - r - 14;
+        const ay = p.y - r - 4;
         if (state.scanned[sys.id]) {
           ctx.fillStyle = 'rgba(8,26,48,0.95)';
           ctx.beginPath();
@@ -739,6 +657,8 @@ export class MapRenderer {
           ctx.fillText('?', ax, ay + 4.2);
         }
       }
+      // Cargo badge joins the name-pill stack below (drawn after all worlds
+      // so no planet disc can paint over it).
       // Event signal marker (unresolved events are detectable from afar).
       if (sys.eventType && !state.eventDone[sys.id]) {
         const ex = p.x - r - 10;
@@ -762,28 +682,125 @@ export class MapRenderer {
         ctx.textAlign = 'center';
         ctx.fillText(EVENT_ICONS[sys.eventType], ex, ey + 4);
       }
-      // Name pill + chart-pay pill, clamped inside the map.
-      ctx.font = 'bold 16px "Segoe UI", Arial, sans-serif';
-      const nameW = ctx.measureText(sys.name).width + 18;
-      const lx = Math.max(nameW / 2 + 4, Math.min(MAP_W - nameW / 2 - 4, p.x));
-      const ly = Math.min(MAP_H - 34, p.y + r + 22);
-      ctx.fillStyle = isCurrent ? 'rgba(58,42,5,0.92)' : 'rgba(4,7,22,0.88)';
-      roundRect(ctx, lx - nameW / 2, ly - 12, nameW, 24, 12);
+      // Name pill + pay/cargo stack, clamped inside the map. Worlds near
+      // the bottom edge flip the stack above the planet so the legend strip
+      // stays clear.
+      ctx.font = 'bold 17px "Segoe UI", Arial, sans-serif';
+      const label = sys.wonder ? `✧ ${sys.name}` : sys.name;
+      const nameW = ctx.measureText(label).width + 18;
+      const stackBottom = p.y + r + 34
+        + (sys.id !== HOME_ID && !state.charted[sys.id] ? 25 : 0)
+        + (sys.cargo && state.visited[sys.id] ? 23 : 0);
+      const flipped = stackBottom > MAP_H - 40;
+      // When an event/end sheet covers the map's right strip, keep pills
+      // out of it so names never hide behind the sheet.
+      const sheetEdge = state.pendingEvent || state.status !== 'playing' ? MAP_W - 368 : MAP_W;
+      let lx = Math.max(nameW / 2 + 4, Math.min(sheetEdge - nameW / 2 - 4, p.x));
+      if (flipped && sys.wonder) lx = Math.min(MAP_W - nameW / 2 - 4, lx + 48);
+      const ly = flipped ? p.y - r - 24 : Math.min(MAP_H - 34, p.y + r + 22);
+      const dir = flipped ? -1 : 1;
+      // Pills are painted after every world disc (collected here) so a
+      // neighbour's planet can never cover a name.
+      namePills.push({ lx, ly, nameW, label, isCurrent, wonder: Boolean(sys.wonder) });
+      let stackY = ly + dir * 25;
+      if (sys.id !== HOME_ID && !state.charted[sys.id]) {
+        const payout = chartPayout(state, sys);
+        const bonus = state.scanned[sys.id] ? ` (incl +${scanBonus(state)} mapped)` : '';
+        payBadges.push({ x: lx, y: stackY, text: `+${payout} charts${bonus}`, fill: 'rgba(8,26,48,0.92)', stroke: '#3a6ea5', fg: '#9fe8ff', size: 12.5 });
+        stackY += dir * 23;
+      } else if (sys.id === HOME_ID) {
+        // Beside the name pill, nudged west so neighbour badges stay clear.
+        payBadges.push({ x: Math.max(64, lx - 28), y: ly + dir * 24, text: chartedCount(state) >= GOAL_CHARTED ? '★ RETURN HERE' : 'home berth', fill: 'rgba(58,42,5,0.92)', stroke: '#ffd166', fg: '#ffe9b0', size: 11.5 });
+      }
+      if (sys.cargo && state.visited[sys.id]) {
+        const info = CARGO_INFO[sys.cargo.type];
+        if (state.cargoCollected[sys.id]) {
+          payBadges.push({ x: lx, y: stackY, text: `${info.icon} ${info.label} cargo ✓`, fill: 'rgba(8,40,30,0.92)', stroke: '#2ed573', fg: '#c9ffe0', size: 11.5 });
+        } else {
+          payBadges.push({ x: lx, y: stackY, text: `${info.icon} ${info.label} cargo ×${sys.cargo.units}`, fill: 'rgba(8,26,48,0.92)', stroke: '#3a6ea5', fg: '#9fe8ff', size: 11.5 });
+        }
+      }
+    }
+    // Pay + cargo badges, painted over the worlds. A badge that would land
+    // on a planet disc or a name pill is nudged sideways until it is clear.
+    const badgeSize = (b) => {
+      ctx.font = `bold ${b.size}px "Segoe UI", Arial, sans-serif`;
+      return { w: ctx.measureText(b.text).width + 14, h: b.size + 9 };
+    };
+    const badgeClear = (b, x) => {
+      const { w, h } = badgeSize(b);
+      for (const sys of galaxy.systems) {
+        const p = systemPixel(sys);
+        const nx = Math.max(x - w / 2, Math.min(x + w / 2, p.x));
+        const ny = Math.max(b.y - h / 2, Math.min(b.y + h / 2, p.y));
+        if (Math.hypot(nx - p.x, ny - p.y) < sys.radius + 3) return false;
+      }
+      for (const pill of namePills) {
+        if (Math.abs(x - pill.lx) < (w + pill.nameW) / 2 && Math.abs(b.y - pill.ly) < (h + 24) / 2) return false;
+      }
+      return true;
+    };
+    for (const b of payBadges) {
+      const { w } = badgeSize(b);
+      let bx = b.x;
+      if (!badgeClear(b, bx)) {
+        for (const off of [-54, 54, -88, 88, -122, 122]) {
+          const cand = Math.max(w / 2 + 4, Math.min(MAP_W - w / 2 - 4, b.x + off));
+          if (badgeClear(b, cand)) { bx = cand; break; }
+        }
+      }
+      this.badge(bx, b.y, b.text, b.fill, b.stroke, b.fg, b.size);
+    }
+    // Name pills on top of discs and badges; a pill that would cover a
+    // neighbour's pill slides sideways until both names read cleanly.
+    const placedPills = [];
+    const pillMaxX = state.pendingEvent || state.status !== 'playing' ? MAP_W - 368 : MAP_W;
+    for (const pill of namePills) {
+      const collides = (x) => placedPills.some((p) => Math.abs(x - p.lx) < (pill.nameW + p.nameW) / 2 && Math.abs(pill.ly - p.ly) < 24);
+      if (collides(pill.lx)) {
+        for (const off of [-58, 58, -96, 96, -134, 134]) {
+          const cand = Math.max(pill.nameW / 2 + 4, Math.min(pillMaxX - pill.nameW / 2 - 4, pill.lx + off));
+          if (!collides(cand)) { pill.lx = cand; break; }
+        }
+      }
+      placedPills.push(pill);
+      ctx.font = 'bold 17px "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = pill.isCurrent ? 'rgba(58,42,5,0.92)' : 'rgba(4,7,22,0.88)';
+      roundRect(ctx, pill.lx - pill.nameW / 2, pill.ly - 12, pill.nameW, 24, 12);
       ctx.fill();
-      ctx.strokeStyle = isCurrent ? '#ffd166' : 'rgba(120,150,230,0.55)';
+      ctx.strokeStyle = pill.isCurrent || pill.wonder ? '#ffd166' : 'rgba(120,150,230,0.55)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      ctx.fillStyle = isCurrent ? '#ffd166' : '#f2f5ff';
+      ctx.fillStyle = pill.isCurrent ? '#ffd166' : '#f2f5ff';
       ctx.textAlign = 'center';
-      ctx.fillText(sys.name, lx, ly + 5.5);
-      if (sys.id !== HOME_ID && !state.charted[sys.id]) {
-        const payout = sys.chartYield + (state.scanned[sys.id] ? 2 : 0);
-        const bonus = state.scanned[sys.id] ? ' (+2 mapped)' : '';
-        this.badge(lx, ly + 24, `+${payout} charts${bonus}`, 'rgba(8,26,48,0.9)', '#3a6ea5', '#9fe8ff', 12);
-      } else if (sys.id === HOME_ID) {
-        // Below the name pill, nudged west so neighbour badges stay clear.
-        this.badge(Math.max(64, lx - 28), ly + 24, chartedCount(state) >= GOAL_CHARTED ? '★ RETURN HERE' : 'home berth', 'rgba(58,42,5,0.9)', '#ffd166', '#ffe9b0', 11.5);
-      }
+      ctx.fillText(pill.label, pill.lx, pill.ly + 5.5);
+    }
+    // Traveled-route waypoint numbers, over everything on the map. Each
+    // dot sits beside its leg, on whichever side clears the name pills.
+    for (const dot of waypointDots) {
+      const dx = dot.bx - dot.ax;
+      const dy = dot.by - dot.ay;
+      const len = Math.hypot(dx, dy) || 1;
+      const mx = (dot.ax + dot.bx) / 2;
+      const my = (dot.ay + dot.by) / 2;
+      const candidates = [22, -22, 36, -36].map((off) => ({ x: mx + (-dy / len) * off, y: my + (dx / len) * off }));
+      const clearance = (c) => Math.min(...placedPills.map((p) => {
+        const nx = Math.max(p.lx - p.nameW / 2, Math.min(p.lx + p.nameW / 2, c.x));
+        const ny = Math.max(p.ly - 12, Math.min(p.ly + 12, c.y));
+        return Math.hypot(c.x - nx, c.y - ny);
+      }), 999);
+      const spot = candidates.reduce((best, c) => (clearance(c) > clearance(best) ? c : best), candidates[0]);
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(spot.x, spot.y, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(58,42,5,0.85)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#3a2a05';
+      ctx.font = 'bold 11.5px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(dot.n), spot.x, spot.y + 4);
     }
     // Leg fuel badges, painted over the systems so they always read cleanly.
     for (const b of legBadges) this.badge(b.x, b.y, b.text, b.fill, b.stroke, b.fg, b.size);
@@ -791,7 +808,7 @@ export class MapRenderer {
     this.floaters = this.floaters.filter((f) => this.age(f.start, now) < 1600);
     for (const f of this.floaters) {
       const t = this.age(f.start, now) / 1600;
-      ctx.font = 'bold 17px "Segoe UI", Arial, sans-serif';
+      ctx.font = 'bold 19px "Segoe UI", Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.lineWidth = 4;
       ctx.strokeStyle = `rgba(3,5,16,${(0.9 * (1 - t * 0.5)).toFixed(2)})`;
@@ -807,9 +824,11 @@ export class MapRenderer {
         ['✓', '#ffd166', 'charted'],
         ['!', '#ff9f43', 'hazard — scan to map'],
         ['+N', '#9fe8ff', 'charts when charted'],
-        ['☄☀⚠◉', '#e4d7ff', 'event signals'],
+        ['✧', '#ffd166', 'wonder — codex +2✦'],
+        ['▦', '#9fe8ff', 'cargo — scan to load'],
+        ['☄☀⚠◉⚑', '#e4d7ff', 'event signals'],
       ];
-      ctx.font = 'bold 11.5px "Segoe UI", Arial, sans-serif';
+      ctx.font = 'bold 12px "Segoe UI", Arial, sans-serif';
       let total = 16;
       for (const [icon, , label] of items) total += ctx.measureText(`${icon} ${label}`).width + 20;
       ctx.fillStyle = 'rgba(4,7,22,0.82)';

@@ -9,16 +9,17 @@
   html, body { margin: 0; padding: 0; background: #05081a; color: #eef2ff; font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
   body { min-height: 100vh; display: flex; flex-direction: column; }
   header {
-    display: flex; align-items: center; gap: 14px; padding: 6px 14px;
+    display: flex; align-items: center; gap: 14px; padding: 4px 14px;
     background: linear-gradient(180deg, #0d1533, #0a1026); border-bottom: 2px solid #26356e;
     flex-wrap: nowrap;
   }
-  header .brand { font-size: 19px; font-weight: 800; letter-spacing: .3px; color: #ffd166; white-space: nowrap; }
-  .stat { display: flex; flex-direction: column; min-width: 96px; }
-  .stat.wide { min-width: 132px; }
+  header .brand { font-size: 18px; font-weight: 800; letter-spacing: .3px; color: #ffd166; white-space: nowrap; }
+  .stat { display: flex; flex-direction: column; min-width: 82px; }
+  .stat.wide { min-width: 118px; }
   .stat label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .8px; color: #9fb3e8; white-space: nowrap; }
   .stat .val { font-size: 20px; font-weight: 800; line-height: 1.1; white-space: nowrap; }
-  .bar { width: 104px; height: 10px; background: #1b2547; border: 1px solid #3a4a86; border-radius: 6px; overflow: hidden; margin-top: 2px; }
+  .bar { width: 88px; height: 10px; background: #1b2547; border: 1px solid #3a4a86; border-radius: 6px; overflow: hidden; margin-top: 2px; }
+  #cargoIcons { font-size: 13px; letter-spacing: 2px; color: #9fe8ff; min-height: 16px; }
   .bar > div { height: 100%; transition: width .3s ease; }
   #fuelFill { background: linear-gradient(90deg, #ff9f43, #ffd166); }
   #hullFill { background: linear-gradient(90deg, #2ed573, #7bed9f); }
@@ -36,85 +37,99 @@
   }
   aside {
     width: 344px; flex: 0 0 344px; background: rgba(13,20,44,.97); border: 2px solid #26356e;
-    border-radius: 12px; padding: 10px 13px; display: flex; flex-direction: column; gap: 7px;
-    height: calc(100vh - 72px); min-height: 480px;
+    border-radius: 12px; padding: 8px 11px; display: flex; flex-direction: column; gap: 5px;
+    height: calc(100vh - 70px); min-height: 480px;
   }
+  aside > * { flex-shrink: 0; }
+  aside > #logPanel { flex: 1 1 auto; min-height: 0; }
   aside h2 { margin: 0; font-size: 15px; color: #7bdff2; letter-spacing: .3px; }
-  #progressCard { display: flex; gap: 11px; align-items: center; background: #0a1026; border: 1px solid #26356e; border-radius: 10px; padding: 7px 11px; }
-  #progressCard .ringWrap { position: relative; width: 48px; height: 48px; flex: 0 0 48px; }
-  #progressCard svg { transform: rotate(-90deg); }
-  #progressText { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; color: #ffd166; }
-  #progressNote { font-size: 12.5px; line-height: 1.38; color: #c9d6ff; }
+  #viewportWrap { background: #05081a; border: 2px solid #2b4a7a; border-radius: 10px; overflow: hidden; }
+  #viewport { width: 100%; height: auto; display: block; }
+  #viewportCaption { font-size: 13px; font-weight: 700; line-height: 1.3; color: #dbe4ff; padding: 5px 9px; background: #0a1026; border-top: 1px solid #26356e; }
+  #viewportCaption b { color: #ffd166; font-size: 15px; }
+  #viewportCaption .warn { color: #ffb3c1; }
+  #viewportCaption .good { color: #a7f3c9; }
+  button.fitted { border-color: #ffd166; background: rgba(58,42,5,.9); color: #ffd166; box-shadow: 0 0 8px rgba(255,209,102,.3); }
+  button.fitted small { color: #ffe9b0; }
+  #progressCard { display: flex; gap: 10px; align-items: center; background: #0a1026; border: 1px solid #26356e; border-radius: 10px; padding: 4px 10px; }
+  #progressCard .ringWrap { position: relative; width: 26px; height: 26px; flex: 0 0 26px; }
+  #progressCard svg { transform: rotate(-90deg); width: 26px; height: 26px; }
+  #progressText { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 800; color: #ffd166; }
+  #progressNote { font-size: 12.5px; line-height: 1.35; color: #c9d6ff; }
   #progressNote b { color: #ffd166; }
-  #systemInfo { font-size: 13.5px; line-height: 1.4; background: #0a1026; border: 1px solid #26356e; border-radius: 10px; padding: 7px 10px; }
-  #systemInfo b { color: #ffd166; font-size: 16px; }
+  #systemInfo { font-size: 13px; line-height: 1.38; background: #0a1026; border: 1px solid #26356e; border-radius: 10px; padding: 6px 10px; }
+  #systemInfo b { color: #ffd166; font-size: 15.5px; }
   #systemInfo .warn { color: #ffb3c1; font-weight: 700; }
   #systemInfo .good { color: #a7f3c9; font-weight: 700; }
-  #planner { background: #081226; border: 1px solid #2b4a7a; border-radius: 10px; padding: 7px 10px; font-size: 13px; line-height: 1.4; }
+  #planner { background: #081226; border: 1px solid #2b4a7a; border-radius: 10px; padding: 6px 10px; font-size: 13px; line-height: 1.38; }
   #planner .ptitle { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #7bdff2; font-weight: 800; }
   #planner b { color: #eef2ff; }
   .verdict { display: inline-block; font-weight: 800; font-size: 12.5px; border-radius: 999px; padding: 2px 10px; margin-left: 6px; vertical-align: 1px; }
   .verdict.safe { background: #0f3d26; color: #7bed9f; border: 1px solid #2ed573; }
   .verdict.tight { background: #45300a; color: #ffd166; border: 1px solid #ffd166; }
   .verdict.risky { background: #4a1020; color: #ffb3c1; border: 1px solid #ff5a6e; }
-  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .actions3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .actions3 button { font-size: 13.5px; padding: 5px 4px; }
+  .actions3 button small { font-size: 10.5px; }
   button {
-    font: inherit; font-size: 15px; font-weight: 700; color: #eef2ff; background: #1d2a5e;
+    font: inherit; font-size: 15.5px; font-weight: 700; color: #eef2ff; background: #1d2a5e;
     border: 2px solid #3a4a86; border-radius: 10px; padding: 6px 8px; cursor: pointer; text-align: center;
   }
-  button small { display: block; font-weight: 600; font-size: 11px; color: #9fb3e8; margin-top: 2px; line-height: 1.28; }
+  button small { display: block; font-weight: 600; font-size: 11px; color: #9fb3e8; margin-top: 2px; line-height: 1.26; }
   button small.warn { color: #ffb3c1; }
   button small.good { color: #a7f3c9; }
   button:hover:not(:disabled) { background: #27397c; border-color: #7bdff2; }
   button:disabled { opacity: .45; cursor: not-allowed; }
   button.primary { background: #b7791f; border-color: #ffd166; color: #fff8e6; }
   button.primary:hover:not(:disabled) { background: #d18f24; }
-  .rowbtns { display: flex; gap: 8px; }
-  .rowbtns button { flex: 1; font-size: 13px; padding: 5px 4px; }
-  #logPanel { display: flex; flex-direction: column; min-height: 106px; flex: 1; }
+  .rowbtns { display: flex; gap: 6px; }
+  .rowbtns button { flex: 1; font-size: 12px; padding: 3px 4px; }
+  #logPanel { display: flex; flex-direction: column; min-height: 74px; flex: 1; }
   #log {
-    list-style: none; margin: 0; padding: 7px 10px; background: #070d24; border: 1px solid #26356e;
-    border-radius: 10px; font-size: 13px; line-height: 1.38; flex: 1; min-height: 84px; overflow-y: auto;
+    list-style: none; margin: 0; padding: 6px 10px; background: #070d24; border: 1px solid #26356e;
+    border-radius: 10px; font-size: 12.5px; line-height: 1.36; flex: 1; min-height: 0; overflow-y: auto;
     scrollbar-width: none;
   }
   #log::-webkit-scrollbar { width: 0; }
-  #log li { padding: 3px 0; border-bottom: 1px dotted #22305f; }
+  #log li { padding: 2px 0; border-bottom: 1px dotted #22305f; }
   #log li:last-child { border-bottom: none; }
   #log li.good { color: #a7f3c9; }
   #log li.bad { color: #ffb3c1; }
   #log li.info { color: #c9d6ff; }
   .hint { font-size: 11.5px; color: #9fb3e8; line-height: 1.4; margin: 0; }
-  /* Title: a slim mission banner across the top — the map stays fully visible. */
+  /* Title: a hero mission banner over the hero scene — big type, few chips. */
   #titleBanner {
-    position: absolute; top: 8px; left: 10px; right: 10px; z-index: 5;
-    display: flex; align-items: center; gap: 14px;
-    background: rgba(7,11,32,.93); border: 2px solid #ffd166; border-radius: 14px;
-    padding: 8px 14px; box-shadow: 0 10px 34px rgba(0,0,0,.55);
+    position: absolute; top: 12px; left: 12px; max-width: 700px; z-index: 5;
+    display: flex; align-items: center; gap: 16px;
+    background: rgba(7,11,32,.94); border: 2px solid #ffd166; border-radius: 16px;
+    padding: 12px 16px; box-shadow: 0 12px 38px rgba(0,0,0,.6);
   }
   #titleBanner[hidden] { display: none; }
   #titleBanner .ttext { flex: 1; min-width: 0; }
-  #titleBanner h1 { margin: 0; font-size: 22px; color: #ffd166; letter-spacing: .4px; line-height: 1.1; }
-  #titleBanner p { margin: 2px 0 0; font-size: 13px; line-height: 1.35; color: #dbe4ff; }
+  #titleBanner h1 { margin: 0; font-size: 29px; color: #ffd166; letter-spacing: .4px; line-height: 1.08; white-space: nowrap; }
+  #titleBanner p { margin: 5px 0 0; font-size: 15px; line-height: 1.42; color: #dbe4ff; }
   #titleBanner p b { color: #ffd166; }
-  #titleBanner .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
-  .chip { background: #1d2a5e; border: 1px solid #7bdff2; color: #c9f4ff; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
-  #startBtn { font-size: 16px; padding: 12px 18px; white-space: nowrap; }
+  #titleBanner .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { background: #1d2a5e; border: 1.5px solid #7bdff2; color: #c9f4ff; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 700; }
+  #startBtn { font-size: 18px; padding: 15px 22px; white-space: nowrap; }
   /* Event + end: right-hand sheets so map context stays visible. */
   .sheet {
     position: absolute; top: 10px; right: 10px; bottom: 10px; width: 356px; z-index: 5;
-    background: rgba(8,12,34,.94); border: 2px solid #ffd166; border-radius: 14px;
-    padding: 13px 16px; overflow-y: auto; box-shadow: -10px 12px 40px rgba(0,0,0,.6);
+    background: rgba(8,12,34,.97); border: 2px solid #ffd166; border-radius: 14px;
+    padding: 12px 15px; overflow-y: auto; box-shadow: -10px 12px 40px rgba(0,0,0,.6);
     display: flex; flex-direction: column;
   }
   .sheet[hidden] { display: none; }
-  .sheet h2 { margin: 0 0 2px; font-size: 25px; color: #ffd166; line-height: 1.15; }
-  .sheet .where { font-size: 14px; color: #7bdff2; font-weight: 700; margin-bottom: 8px; }
-  .sheet p { font-size: 15px; line-height: 1.5; margin: 6px 0; }
+  .sheet h2 { margin: 0 0 2px; font-size: 26px; color: #ffd166; line-height: 1.15; }
+  .sheet .where { font-size: 14.5px; color: #7bdff2; font-weight: 700; margin-bottom: 7px; }
+  #eventArt { width: 100%; height: auto; display: block; border: 1.5px solid #2b4a7a; border-radius: 10px; margin-bottom: 8px; }
+  .sheet p { font-size: 15px; line-height: 1.46; margin: 5px 0; }
   #eventRiddle { background: #141d42; border: 1.5px solid #ffd166; border-radius: 10px; padding: 10px 12px; color: #ffe9b0; font-weight: 700; font-size: 16px; }
   #eventRiddle:empty { display: none; }
   .stakesLine { font-size: 13px; color: #9fb3e8; }
-  .choices { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
-  .choices button { text-align: left; padding: 9px 12px; font-size: 16px; }
+  .choices { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .choices button { text-align: left; padding: 6px 11px; font-size: 16px; }
   .choices button small { font-size: 12.5px; }
   .tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
   .tag { font-size: 12px; font-weight: 800; border-radius: 999px; padding: 2px 9px; border: 1.5px solid; }
@@ -122,16 +137,16 @@
   .tag.bad { color: #ffb3c1; border-color: #ff5a6e; background: rgba(74,16,32,.7); }
   .tag.risk { color: #ffd166; border-color: #ffd166; background: rgba(69,48,10,.7); }
   .tag.neutral { color: #c9d6ff; border-color: #5a6ea8; background: rgba(20,29,66,.7); }
-  .sheet .shipNow { margin-top: auto; padding-top: 12px; font-size: 13.5px; color: #9fb3e8; border-top: 1px solid #26356e; }
+  .sheet .shipNow { margin-top: auto; padding-top: 8px; font-size: 12.5px; color: #9fb3e8; border-top: 1px solid #26356e; }
   .sheet .shipNow b { color: #eef2ff; }
-  .gradeWrap { display: flex; align-items: center; gap: 14px; margin: 6px 0 2px; }
-  #endGrade { font-size: 54px; font-weight: 900; color: #ffd166; border: 3px solid #ffd166; border-radius: 50%; width: 84px; height: 84px; display: flex; align-items: center; justify-content: center; text-shadow: 0 0 18px rgba(255,209,102,.6); flex: 0 0 84px; }
-  .stars { font-size: 34px; color: #ffd166; letter-spacing: 4px; text-shadow: 0 0 16px rgba(255,209,102,.6); line-height: 1.1; }
+  .gradeWrap { display: flex; align-items: center; gap: 14px; margin: 4px 0 2px; }
+  #endGrade { font-size: 48px; font-weight: 900; color: #ffd166; border: 3px solid #ffd166; border-radius: 50%; width: 74px; height: 74px; display: flex; align-items: center; justify-content: center; text-shadow: 0 0 18px rgba(255,209,102,.6); flex: 0 0 74px; }
+  .stars { font-size: 30px; color: #ffd166; letter-spacing: 4px; text-shadow: 0 0 16px rgba(255,209,102,.6); line-height: 1.1; }
   .stars .off { color: #3a4a86; text-shadow: none; }
-  table.breakdown { margin: 10px 0; border-collapse: collapse; font-size: 15.5px; width: 100%; }
-  table.breakdown td { padding: 4px 6px; text-align: left; border-bottom: 1px dotted #22305f; }
+  table.breakdown { margin: 8px 0; border-collapse: collapse; font-size: 14.5px; width: 100%; }
+  table.breakdown td { padding: 3px 6px; text-align: left; border-bottom: 1px dotted #22305f; }
   table.breakdown td:last-child { text-align: right; font-weight: 800; color: #ffd166; }
-  .route { font-size: 13.5px; line-height: 1.55; color: #c9d6ff; }
+  .route { font-size: 13px; line-height: 1.5; color: #c9d6ff; }
   .sheet .big { font-size: 17px; padding: 12px 20px; margin-top: 12px; }
   .overlay {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -148,8 +163,8 @@
   .panel .big { font-size: 17px; padding: 12px 24px; margin-top: 10px; }
   #toast {
     position: absolute; left: 12px; top: 12px; z-index: 7;
-    background: rgba(10,16,38,.97); border: 2px solid #7bdff2; color: #eef2ff; border-radius: 10px;
-    padding: 9px 15px; font-size: 14.5px; font-weight: 700; max-width: 56%;
+    background: rgba(10,16,38,.97); border: 2px solid #7bdff2; color: #eef2ff; border-radius: 11px;
+    padding: 11px 17px; font-size: 16.5px; font-weight: 700; line-height: 1.35; max-width: 62%;
     opacity: 0; pointer-events: none; transition: opacity .25s ease;
   }
   #toast.show { opacity: 1; }
@@ -166,6 +181,7 @@
   <div class="stat"><label>Fuel</label><div class="val"><span id="fuelNum">60</span>/100</div><div class="bar"><div id="fuelFill" style="width:60%"></div></div></div>
   <div class="stat"><label>Hull</label><div class="val"><span id="hullNum">100</span>/100</div><div class="bar"><div id="hullFill" style="width:100%"></div></div></div>
   <div class="stat"><label>Star charts ✦</label><div class="val" id="chartsNum">0</div></div>
+  <div class="stat"><label>Cargo hold ▦</label><div class="val" id="cargoNum">0/3</div><div id="cargoIcons"></div></div>
   <div class="stat"><label>Systems charted</label><div class="val" id="chartedNum">0/5</div><div id="chartPips"><span></span><span></span><span></span><span></span><span></span></div></div>
   <div class="stat"><label>Score</label><div class="val" id="scoreNum">160</div></div>
   <div class="stat wide"><label>Current system</label><div class="val" id="currentName">Home Port</div></div>
@@ -180,12 +196,12 @@
     <div id="titleBanner">
       <div class="ttext">
         <h1>★ Starfall Cartographer</h1>
-        <p>Pilot the survey ship <b>Starfall</b>: <b>chart 5 systems</b> and bring her home. Jumps cost fuel by distance — <b>scan before you chart</b> (+2✦ bonus, hazards mapped safe). Deep systems pay more… and bite harder.</p>
+        <p>Pilot the survey ship <b>Starfall</b>: <b>chart 5 systems</b> and bring her home. <b>Scan</b> worlds to load <b>cargo</b>, log <b>✧ wonders</b> and map hazards — then sell cargo and fit <b>upgrades</b> at dock. Deep systems pay more… and bite harder.</p>
         <div class="chips">
-          <span class="chip">Route = fuel decision</span>
-          <span class="chip">Scan → +2✦ bonus</span>
-          <span class="chip">⚠ hazards: scan to map</span>
-          <span class="chip">Dock: 2✦→fuel · 3✦→hull</span>
+          <span class="chip">Chart 5 · fly home</span>
+          <span class="chip">Scan → cargo + bonus</span>
+          <span class="chip">✧ 3 wonders to log</span>
+          <span class="chip">Dock: sell · upgrade</span>
         </div>
       </div>
       <button class="primary" id="startBtn">▶ Start survey</button>
@@ -194,9 +210,10 @@
     <div class="sheet" id="eventOverlay" hidden>
       <h2 id="eventTitle">Event</h2>
       <div class="where" id="eventWhere"></div>
+      <canvas id="eventArt" width="648" height="132" aria-hidden="true"></canvas>
       <p id="eventBody"></p>
       <p id="eventRiddle"></p>
-      <p class="stakesLine">Every choice shows its price. Pick with your eyes open, Captain.</p>
+      <p class="stakesLine">Every choice shows its price.</p>
       <div class="choices" id="eventChoices"></div>
       <p class="shipNow" id="eventShipNow"></p>
     </div>
@@ -220,13 +237,16 @@
       <div class="panel">
         <h2>How to play</h2>
         <ul>
-          <li><b>Goal:</b> chart 5 systems, then return to Home Port. Your traveled route is drawn in gold.</li>
-          <li><b>Jump:</b> click a pulsing connected system (or arrows + Enter). Badges show fuel cost; the planner shows fuel left on arrival.</li>
-          <li><b>Scan (S):</b> once per system — collects its anomaly (fuel / charts / hull / lore), maps any hazard safe, and adds a <b>+2✦ survey bonus</b> to charting.</li>
+          <li><b>Goal:</b> chart 5 systems, then return to Home Port. Your traveled route is drawn in gold with numbered waypoints.</li>
+          <li><b>Jump:</b> click a pulsing connected system (or arrows + Enter). Badges show fuel cost; the planner shows fuel left on arrival and whether you can still get home.</li>
+          <li><b>Scan (S):</b> once per system — collects its anomaly, <b>loads its cargo</b> (ore / ice / relics) into your 3-unit hold, maps any hazard safe, and adds a <b>+2✦ survey bonus</b> to charting.</li>
           <li><b>Chart (C):</b> once per system — pays star charts; further and rougher systems pay more. Charting an <b>unscanned hazard</b> scrapes the hull (−4 debris, −9 reef).</li>
+          <li><b>Cargo (X to sell):</b> at any dock, sell the hold — ore +2✦, relics +3✦, ice refines to +10 fuel. Deep hazard worlds hold 2 units.</li>
+          <li><b>Upgrades (keys 1/2/3):</b> Engine 6✦ (jumps −2 fuel) · Scanner 5✦ (scan bonus +1✦) · Plating 5✦ (hazard &amp; event damage halved). One-time fits, bought with charts.</li>
+          <li><b>Wonders ✧:</b> three named sights per galaxy — scan one to log its codex entry (+2✦), chart it for +2✦ more.</li>
           <li><b>Dock (D):</b> trade 2 charts → +20 fuel, or 3 charts → +30 hull. Home Port berth tops fuel up to 45.</li>
-          <li><b>Events:</b> derelicts, solar storms, ice comets and riddle beacons — every choice shows its stakes before you commit.</li>
-          <li><b>Score:</b> charts × 100 + hull + fuel left. Grades: S ≥ 5200 · A ≥ 4200 · B ≥ 3400.</li>
+          <li><b>Events:</b> derelicts, solar storms, ice comets, riddle beacons and distress pods — every choice shows its stakes before you commit.</li>
+          <li><b>Score:</b> charts × 100 + hull + fuel left + 50 per cargo unit still aboard. Grades: S ≥ 6800 · A ≥ 5400 · B ≥ 4400.</li>
           <li><b>Lose:</b> hull reaches 0, or you are stranded with no affordable jump and nothing to trade.</li>
         </ul>
         <button class="primary big" id="helpCloseBtn">Back to the stars</button>
@@ -235,10 +255,13 @@
   </div>
 
   <aside>
-    <h2>Survey ship Starfall</h2>
+    <div id="viewportWrap">
+      <canvas id="viewport" width="640" height="160" aria-label="Viewport: close-up of the current system"></canvas>
+      <div id="viewportCaption">Viewport — Home Port</div>
+    </div>
     <div id="progressCard">
       <div class="ringWrap">
-        <svg width="48" height="48" viewBox="0 0 62 62">
+        <svg width="40" height="40" viewBox="0 0 62 62">
           <circle cx="31" cy="31" r="26" fill="none" stroke="#26356e" stroke-width="7"/>
           <circle id="progressRing" cx="31" cy="31" r="26" fill="none" stroke="#ffd166" stroke-width="7" stroke-linecap="round" stroke-dasharray="163.4" stroke-dashoffset="163.4"/>
         </svg>
@@ -251,8 +274,16 @@
     <div class="actions">
       <button id="scanBtn">◎ Scan (S)</button>
       <button id="chartBtn">✦ Chart (C)</button>
+    </div>
+    <div class="actions3">
+      <button id="sellBtn">▦ Sell cargo</button>
       <button id="dockFuelBtn">Fuel: 2✦ → +20</button>
       <button id="dockHullBtn">Hull: 3✦ → +30</button>
+    </div>
+    <div class="actions3">
+      <button id="engineBtn">➤ Engine 6✦</button>
+      <button id="scannerBtn">◎ Scanner 5✦</button>
+      <button id="platingBtn">⬢ Plating 5✦</button>
     </div>
     <div class="rowbtns">
       <button id="helpBtn">? Help (H)</button>
@@ -264,7 +295,7 @@
       <h2>Discovery log</h2>
       <ul id="log"></ul>
     </div>
-    <p class="hint">Click a pulsing system · S scan · C chart · D dock · Seed <span id="seedLabel"></span></p>
+    <p class="hint">Click a pulsing system · S scan · C chart · X sell · 1/2/3 upgrades · Seed <span id="seedLabel"></span></p>
   </aside>
 </main>
 <p id="status" role="status" aria-live="polite"></p>
