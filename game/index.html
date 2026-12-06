@@ -37,15 +37,15 @@
   }
   aside {
     width: 344px; flex: 0 0 344px; background: rgba(13,20,44,.97); border: 2px solid #26356e;
-    border-radius: 12px; padding: 8px 11px; display: flex; flex-direction: column; gap: 5px;
+    border-radius: 12px; padding: 6px 11px; display: flex; flex-direction: column; gap: 2px;
     height: calc(100vh - 70px); min-height: 480px;
   }
   aside > * { flex-shrink: 0; }
-  aside > #logPanel { flex: 1 1 auto; min-height: 0; }
-  aside h2 { margin: 0; font-size: 15px; color: #7bdff2; letter-spacing: .3px; }
+  aside > #logPanel { flex: 1 1 auto; min-height: 78px; }
+  aside h2 { margin: 0; font-size: 13.5px; color: #7bdff2; letter-spacing: .3px; }
   #viewportWrap { background: #05081a; border: 2px solid #2b4a7a; border-radius: 10px; overflow: hidden; }
   #viewport { width: 100%; height: auto; display: block; }
-  #viewportCaption { font-size: 13px; font-weight: 700; line-height: 1.3; color: #dbe4ff; padding: 5px 9px; background: #0a1026; border-top: 1px solid #26356e; }
+  #viewportCaption { font-size: 12px; font-weight: 700; line-height: 1.25; color: #dbe4ff; padding: 3px 9px; background: #0a1026; border-top: 1px solid #26356e; }
   #viewportCaption b { color: #ffd166; font-size: 15px; }
   #viewportCaption .warn { color: #ffb3c1; }
   #viewportCaption .good { color: #a7f3c9; }
@@ -55,13 +55,13 @@
   #progressCard .ringWrap { position: relative; width: 26px; height: 26px; flex: 0 0 26px; }
   #progressCard svg { transform: rotate(-90deg); width: 26px; height: 26px; }
   #progressText { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 800; color: #ffd166; }
-  #progressNote { font-size: 12.5px; line-height: 1.35; color: #c9d6ff; }
+  #progressNote { font-size: 11.5px; line-height: 1.28; color: #c9d6ff; }
   #progressNote b { color: #ffd166; }
-  #systemInfo { font-size: 13px; line-height: 1.38; background: #0a1026; border: 1px solid #26356e; border-radius: 10px; padding: 6px 10px; }
+  #systemInfo { font-size: 12.5px; line-height: 1.32; background: #0a1026; border: 1px solid #26356e; border-radius: 10px; padding: 5px 10px; }
   #systemInfo b { color: #ffd166; font-size: 15.5px; }
   #systemInfo .warn { color: #ffb3c1; font-weight: 700; }
   #systemInfo .good { color: #a7f3c9; font-weight: 700; }
-  #planner { background: #081226; border: 1px solid #2b4a7a; border-radius: 10px; padding: 6px 10px; font-size: 13px; line-height: 1.38; }
+  #planner { background: #081226; border: 1px solid #2b4a7a; border-radius: 10px; padding: 5px 10px; font-size: 12.5px; line-height: 1.32; }
   #planner .ptitle { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #7bdff2; font-weight: 800; }
   #planner b { color: #eef2ff; }
   .verdict { display: inline-block; font-weight: 800; font-size: 12.5px; border-radius: 999px; padding: 2px 10px; margin-left: 6px; vertical-align: 1px; }
@@ -70,13 +70,13 @@
   .verdict.risky { background: #4a1020; color: #ffb3c1; border: 1px solid #ff5a6e; }
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .actions3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-  .actions3 button { font-size: 13.5px; padding: 5px 4px; }
+  .actions3 button { font-size: 13px; padding: 4px 4px; }
   .actions3 button small { font-size: 10.5px; }
   button {
-    font: inherit; font-size: 15.5px; font-weight: 700; color: #eef2ff; background: #1d2a5e;
-    border: 2px solid #3a4a86; border-radius: 10px; padding: 6px 8px; cursor: pointer; text-align: center;
+    font: inherit; font-size: 14.5px; font-weight: 700; color: #eef2ff; background: #1d2a5e;
+    border: 2px solid #3a4a86; border-radius: 10px; padding: 4px 8px; cursor: pointer; text-align: center;
   }
-  button small { display: block; font-weight: 600; font-size: 11px; color: #9fb3e8; margin-top: 2px; line-height: 1.26; }
+  button small { display: block; font-weight: 600; font-size: 10.5px; color: #9fb3e8; margin-top: 1px; line-height: 1.22; }
   button small.warn { color: #ffb3c1; }
   button small.good { color: #a7f3c9; }
   button:hover:not(:disabled) { background: #27397c; border-color: #7bdff2; }
@@ -84,11 +84,11 @@
   button.primary { background: #b7791f; border-color: #ffd166; color: #fff8e6; }
   button.primary:hover:not(:disabled) { background: #d18f24; }
   .rowbtns { display: flex; gap: 6px; }
-  .rowbtns button { flex: 1; font-size: 12px; padding: 3px 4px; }
+  .rowbtns button { flex: 1; font-size: 11.5px; padding: 2px 4px; white-space: nowrap; }
   #logPanel { display: flex; flex-direction: column; min-height: 74px; flex: 1; }
   #log {
     list-style: none; margin: 0; padding: 6px 10px; background: #070d24; border: 1px solid #26356e;
-    border-radius: 10px; font-size: 12.5px; line-height: 1.36; flex: 1; min-height: 0; overflow-y: auto;
+    border-radius: 10px; font-size: 12px; line-height: 1.32; flex: 1; min-height: 0; overflow-y: auto;
     scrollbar-width: none;
   }
   #log::-webkit-scrollbar { width: 0; }
@@ -97,7 +97,7 @@
   #log li.good { color: #a7f3c9; }
   #log li.bad { color: #ffb3c1; }
   #log li.info { color: #c9d6ff; }
-  .hint { font-size: 11.5px; color: #9fb3e8; line-height: 1.4; margin: 0; }
+  .hint { font-size: 11px; color: #9fb3e8; line-height: 1.32; margin: 0; }
   /* Title: a hero mission banner over the hero scene — big type, few chips. */
   #titleBanner {
     position: absolute; top: 12px; left: 12px; max-width: 700px; z-index: 5;
@@ -256,7 +256,7 @@
 
   <aside>
     <div id="viewportWrap">
-      <canvas id="viewport" width="640" height="160" aria-label="Viewport: close-up of the current system"></canvas>
+      <canvas id="viewport" width="640" height="124" aria-label="Viewport: close-up of the current system"></canvas>
       <div id="viewportCaption">Viewport — Home Port</div>
     </div>
     <div id="progressCard">

@@ -19,6 +19,15 @@ const PAD_BOT = 48;
 
 const EVENT_ICONS = { derelict: '⚠', storm: '☀', comet: '☄', beacon: '◉', distress: '⚑' };
 
+const LEGEND_ITEMS = [
+  ['✓', '#ffd166', 'charted'],
+  ['!', '#ff9f43', 'hazard — scan to map'],
+  ['+N', '#9fe8ff', 'charts when charted'],
+  ['✧', '#ffd166', 'wonder — codex +2✦'],
+  ['▦', '#9fe8ff', 'cargo — scan to load'],
+  ['☄☀⚠◉⚑', '#e4d7ff', 'event signals'],
+];
+
 /** Pixel position of a system on the canvas. */
 export function systemPixel(system) {
   return {
@@ -145,6 +154,11 @@ export class MapRenderer {
       const sys = this.galaxy.systems[state.current];
       const p = systemPixel(sys);
       const bob = Math.sin(now / 620) * 3;
+      // Park west when an event/end sheet would swallow the STARFALL tag.
+      const sheetOpen = state.pendingEvent || state.status !== 'playing';
+      if (sheetOpen && p.x + sys.radius + 27 + 42 > MAP_W - 380) {
+        return { x: p.x - sys.radius - 27, y: p.y - sys.radius - 21 + bob, angle: -2.59, thrust: 0.35 };
+      }
       return { x: p.x + sys.radius + 27, y: p.y - sys.radius - 21 + bob, angle: -0.55, thrust: 0.35 };
     }
     const a = systemPixel(this.galaxy.systems[this.flight.from]);
@@ -219,6 +233,208 @@ export class MapRenderer {
     ctx.textAlign = 'center';
     ctx.fillText(text, x, y + fontSize * 0.36);
     return w;
+  }
+
+  /** Legend strip rect (bottom-left), shared by drawing and label layout. */
+  legendRect() {
+    const { ctx } = this;
+    ctx.font = 'bold 12px "Segoe UI", Arial, sans-serif';
+    let total = 16;
+    for (const [icon, , label] of LEGEND_ITEMS) total += ctx.measureText(`${icon} ${label}`).width + 20;
+    return { x: 10, y: MAP_H - 36, w: total, h: 26 };
+  }
+
+  /**
+   * Label layout: place every name pill and pay/cargo badge so no pill or
+   * badge covers another pill, a planet disc, a marker icon, the legend,
+   * the ship or her STARFALL tag, a floater, or another badge. Candidates
+   * move in two dimensions (sideways, up/down, or flipped to the other
+   * side of the planet) and are scored by overlap area plus travel
+   * distance, so crowded neighbours separate cleanly on any seed.
+   */
+  layoutLabels(state, now) {
+    const { ctx, galaxy } = this;
+    const sheetEdge = state.pendingEvent || state.status !== 'playing' ? MAP_W - 380 : MAP_W;
+    const overlap = (a, b) => {
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      return ox > 0 && oy > 0 ? ox * oy : 0;
+    };
+    const inflate = (r, p) => ({ x: r.x - p, y: r.y - p, w: r.w + p * 2, h: r.h + p * 2 });
+    const measureBadge = (text, size) => {
+      ctx.font = `bold ${size}px "Segoe UI", Arial, sans-serif`;
+      return { w: ctx.measureText(text).width + 14, h: size + 9 };
+    };
+    // Fixed obstacles: planet discs, marker icons, legend, ship + tag, floaters.
+    const discs = galaxy.systems.map((sys) => {
+      const p = systemPixel(sys);
+      return { x: p.x - sys.radius, y: p.y - sys.radius, w: sys.radius * 2, h: sys.radius * 2 };
+    });
+    const markers = [];
+    for (const sys of galaxy.systems) {
+      const p = systemPixel(sys);
+      const r = sys.radius;
+      if (state.charted[sys.id]) markers.push({ x: p.x + r - 4, y: p.y - r - 16, w: 20, h: 20 });
+      if (sys.hazard > 0 && !state.charted[sys.id]) {
+        if (state.scanned[sys.id]) {
+          const m = measureBadge('mapped ✓', 10.5);
+          markers.push({ x: p.x + r + 8 - m.w / 2, y: p.y + r + 4 - m.h / 2, w: m.w, h: m.h });
+        } else markers.push({ x: p.x + r - 2, y: p.y + r - 6, w: 20, h: 18 });
+      }
+      if (sys.wonder) markers.push({ x: p.x - 11.5, y: p.y - r - 26.5, w: 23, h: 23 });
+      if (sys.anomaly && (state.scanned[sys.id] || state.visited[sys.id])) markers.push({ x: p.x - r - 25, y: p.y - r - 15, w: 22, h: 22 });
+      if (sys.eventType && !state.eventDone[sys.id]) markers.push({ x: p.x - r - 21, y: p.y + r - 5, w: 22, h: 22 });
+    }
+    const legend = this.legendRect();
+    const shipPos = this.shipPosition(state, now);
+    ctx.font = 'bold 11.5px "Segoe UI", Arial, sans-serif';
+    const tagW = ctx.measureText('STARFALL').width + 12;
+    const shipRects = [
+      { x: shipPos.x - tagW / 2, y: shipPos.y + 20, w: tagW, h: 17 },
+      { x: shipPos.x - 26, y: shipPos.y - 26, w: 52, h: 52 },
+    ];
+    const floaterRects = this.floaters.map((f) => {
+      ctx.font = 'bold 19px "Segoe UI", Arial, sans-serif';
+      const w = ctx.measureText(f.text).width + 8;
+      return { x: f.x - w / 2, y: f.y - 34, w, h: 26 };
+    });
+    const obstacleScore = (rect) => {
+      let s = 0;
+      for (const d of discs) s += overlap(rect, inflate(d, 2)) * 4;
+      for (const m of markers) s += overlap(rect, inflate(m, 2)) * 5;
+      s += overlap(rect, inflate(legend, 2)) * 8;
+      for (const sr of shipRects) s += overlap(rect, inflate(sr, 2)) * 8;
+      for (const fr of floaterRects) s += overlap(rect, fr) * 3;
+      return s;
+    };
+    // Name pills: default spot under (or flipped above) each planet.
+    const pills = galaxy.systems.map((sys) => {
+      const p = systemPixel(sys);
+      ctx.font = 'bold 17px "Segoe UI", Arial, sans-serif';
+      const label = sys.wonder ? `✧ ${sys.name}` : sys.name;
+      const nameW = ctx.measureText(label).width + 18;
+      const stackBottom = p.y + sys.radius + 34
+        + (sys.id !== HOME_ID && !state.charted[sys.id] ? 25 : 0)
+        + (sys.cargo && state.visited[sys.id] ? 23 : 0);
+      const flipped = stackBottom > MAP_H - 40;
+      let lx = Math.max(nameW / 2 + 4, Math.min(sheetEdge - nameW / 2 - 4, p.x));
+      if (flipped && sys.wonder) lx = Math.min(MAP_W - nameW / 2 - 4, lx + 48);
+      const ly = flipped ? p.y - sys.radius - 24 : Math.min(MAP_H - 34, p.y + sys.radius + 22);
+      return {
+        id: sys.id, label, nameW, isCurrent: sys.id === state.current, wonder: Boolean(sys.wonder),
+        px: p.x, py: p.y, r: sys.radius, lx0: lx, ly0: ly, lx, ly, dir: flipped ? -1 : 1,
+      };
+    });
+    const pillRect = (lx, ly, w) => ({ x: lx - w / 2, y: ly - 12, w, h: 24 });
+    const pillScore = (pill, lx, ly, others) => {
+      const rect = pillRect(lx, ly, pill.nameW);
+      let s = Math.hypot(lx - pill.lx0, ly - pill.ly0) * 0.6 + obstacleScore(rect);
+      for (const o of others) s += overlap(inflate(rect, 3), inflate(pillRect(o.lx, o.ly, o.nameW), 3)) * 14;
+      return s;
+    };
+    const pillCandidates = (pill) => {
+      const altLy = pill.dir === 1 ? pill.py - pill.r - 24 : Math.min(MAP_H - 34, pill.py + pill.r + 22);
+      const seen = new Set();
+      const out = [];
+      const add = (lx, ly) => {
+        const cx = Math.round(Math.max(pill.nameW / 2 + 4, Math.min(sheetEdge - pill.nameW / 2 - 4, lx)));
+        const cy = Math.round(Math.max(18, Math.min(MAP_H - 18, ly)));
+        const key = `${cx},${cy}`;
+        if (!seen.has(key)) { seen.add(key); out.push([cx, cy]); }
+      };
+      const xs = [0, -26, 26, -52, 52, -78, 78, -104, 104, -130, 130, -156, 156, -182, 182, -208, 208];
+      for (const dx of xs) { add(pill.lx0 + dx, pill.ly0); add(pill.lx0 + dx, altLy); }
+      for (const dy of [-26, 26, -52, 52, -78, 78]) add(pill.lx0, pill.ly0 + dy);
+      for (const dx of [-52, 52, -104, 104, -156, 156]) for (const dy of [-26, 26, -52, 52]) add(pill.lx0 + dx, pill.ly0 + dy);
+      return out;
+    };
+    // Most-constrained pills first (current system ahead of all), then a
+    // repair pass so any pill still touching a neighbour re-picks against
+    // the final positions of the rest.
+    const defaultClash = (pill) => pills.filter((o) => o !== pill
+      && overlap(pillRect(pill.lx0, pill.ly0, pill.nameW), pillRect(o.lx0, o.ly0, o.nameW)) > 0).length;
+    const order = [...pills].sort((a, b) => (b.isCurrent - a.isCurrent) || (defaultClash(b) - defaultClash(a)) || (a.id - b.id));
+    const placed = [];
+    for (const pill of order) {
+      let best = null;
+      for (const [lx, ly] of pillCandidates(pill)) {
+        const s = pillScore(pill, lx, ly, placed);
+        if (!best || s < best.s) best = { lx, ly, s };
+      }
+      pill.lx = best.lx; pill.ly = best.ly;
+      pill.dir = pill.ly < pill.py ? -1 : 1;
+      placed.push(pill);
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      for (const pill of pills) {
+        const others = pills.filter((o) => o !== pill);
+        const clash = others.some((o) => overlap(inflate(pillRect(pill.lx, pill.ly, pill.nameW), 3), inflate(pillRect(o.lx, o.ly, o.nameW), 3)) > 0);
+        if (!clash) continue;
+        let best = null;
+        for (const [lx, ly] of pillCandidates(pill)) {
+          const s = pillScore(pill, lx, ly, others);
+          if (!best || s < best.s) best = { lx, ly, s };
+        }
+        if (best.lx !== pill.lx || best.ly !== pill.ly) moved = true;
+        pill.lx = best.lx; pill.ly = best.ly;
+        pill.dir = pill.ly < pill.py ? -1 : 1;
+      }
+      if (!moved) break;
+    }
+    const pillRects = pills.map((p) => pillRect(p.lx, p.ly, p.nameW));
+    // Pay / cargo / home badges stack off the final pill position, then
+    // nudge in two dimensions until clear of pills, discs and each other.
+    const badges = [];
+    const badgeRects = [];
+    const placeBadge = (text, fill, stroke, fg, size, x0, y0) => {
+      const { w, h } = measureBadge(text, size);
+      const rectAt = (x, y) => ({ x: x - w / 2, y: y - h / 2, w, h });
+      const score = (x, y) => {
+        const rect = rectAt(x, y);
+        let s = Math.hypot(x - x0, y - y0) * 0.6 + obstacleScore(rect);
+        for (const pr of pillRects) s += overlap(inflate(rect, 1), inflate(pr, 1)) * 14;
+        for (const br of badgeRects) s += overlap(inflate(rect, 1), inflate(br, 1)) * 12;
+        return s;
+      };
+      let best = null;
+      const seen = new Set();
+      const tryAt = (x, y) => {
+        const cx = Math.round(Math.max(w / 2 + 4, Math.min(sheetEdge - w / 2 - 4, x)));
+        const cy = Math.round(Math.max(20, Math.min(MAP_H - 20, y)));
+        const key = `${cx},${cy}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const s = score(cx, cy);
+        if (!best || s < best.s) best = { x: cx, y: cy, s };
+      };
+      for (const dx of [0, -28, 28, -56, 56, -84, 84, -112, 112, -140, 140, -168, 168, -196, 196]) tryAt(x0 + dx, y0);
+      for (const dy of [-24, 24, -48, 48]) tryAt(x0, y0 + dy);
+      for (const dx of [-56, 56, -112, 112]) for (const dy of [-24, 24]) tryAt(x0 + dx, y0 + dy);
+      badges.push({ x: best.x, y: best.y, text, fill, stroke, fg, size });
+      badgeRects.push(rectAt(best.x, best.y));
+    };
+    for (const pill of pills) {
+      const sys = galaxy.systems[pill.id];
+      let stackY = pill.ly + pill.dir * 25;
+      if (sys.id !== HOME_ID && !state.charted[sys.id]) {
+        const payout = chartPayout(state, sys);
+        const bonus = state.scanned[sys.id] ? ` (incl +${scanBonus(state)} mapped)` : '';
+        placeBadge(`+${payout} charts${bonus}`, 'rgba(8,26,48,0.92)', '#3a6ea5', '#9fe8ff', 12.5, pill.lx, stackY);
+        stackY += pill.dir * 23;
+      } else if (sys.id === HOME_ID) {
+        placeBadge(chartedCount(state) >= GOAL_CHARTED ? '★ RETURN HERE' : 'home berth', 'rgba(58,42,5,0.92)', '#ffd166', '#ffe9b0', 11.5, Math.max(64, pill.lx - 28), pill.ly + pill.dir * 24);
+      }
+      if (sys.cargo && state.visited[sys.id]) {
+        const info = CARGO_INFO[sys.cargo.type];
+        if (state.cargoCollected[sys.id]) {
+          placeBadge(`${info.icon} ${info.label} cargo ✓`, 'rgba(8,40,30,0.92)', '#2ed573', '#c9ffe0', 11.5, pill.lx, stackY);
+        } else {
+          placeBadge(`${info.icon} ${info.label} cargo ×${sys.cargo.units}`, 'rgba(8,26,48,0.92)', '#3a6ea5', '#9fe8ff', 11.5, pill.lx, stackY);
+        }
+      }
+    }
+    return { pills, badges, pillRects, badgeRects, discs, markers, legend, shipRects, floaterRects, shipPos, sheetEdge };
   }
 
   /**
@@ -400,10 +616,22 @@ export class MapRenderer {
         homeEdges.add(`${Math.min(homePath[i - 1], homePath[i])}-${Math.max(homePath[i - 1], homePath[i])}`);
       }
     }
+    // Final label positions first: leg badges and waypoint dots score
+    // against the real pill/badge rects, never the pre-move guesses.
+    const layout = this.layoutLabels(state, now);
     const legBadges = [];
-    const payBadges = [];
-    const namePills = [];
+    const legBadgeRects = [];
     const waypointDots = [];
+    const rectOverlap = (a, b) => {
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      return ox > 0 && oy > 0 ? ox * oy : 0;
+    };
+    const rectDist = (c, r) => {
+      const nx = Math.max(r.x, Math.min(r.x + r.w, c.x));
+      const ny = Math.max(r.y, Math.min(r.y + r.h, c.y));
+      return Math.hypot(c.x - nx, c.y - ny);
+    };
     // Routes.
     for (const e of galaxy.edges) {
       const a = systemPixel(galaxy.systems[e.a]);
@@ -467,32 +695,36 @@ export class MapRenderer {
         const len = Math.hypot(dx, dy) || 1;
         const px = -dy / len;
         const py = dx / len;
-        const avoid = [
-          { x: from.x, y: from.y + fromSys.radius + 22, pad: 112 },
-          { x: to.x, y: to.y + toSys.radius + 22, pad: 112 },
-          { x: from.x, y: from.y, pad: fromSys.radius + 34 },
-          { x: to.x, y: to.y, pad: toSys.radius + 34 },
-          { x: from.x + fromSys.radius + 27, y: from.y - fromSys.radius - 21, pad: 84 },
-          { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, pad: 26 },
-          ...this.floaters.map((f) => ({ x: f.x, y: f.y, pad: 72 })),
+        const legCost = effectiveJumpCost(state, e.cost);
+        const text = isPreview
+          ? `−${legCost} fuel → ${state.fuel - legCost} left`
+          : legCost <= state.fuel ? `${legCost} fuel` : `${legCost} fuel ✕`;
+        const size = isPreview ? 14 : 13;
+        ctx.font = `bold ${size}px "Segoe UI", Arial, sans-serif`;
+        const bw = ctx.measureText(text).width + 14;
+        const bh = size + 9;
+        const obstacles = [
+          ...layout.pillRects, ...layout.badgeRects, ...layout.discs, ...layout.markers,
+          ...layout.shipRects, ...layout.floaterRects, layout.legend, ...legBadgeRects,
         ];
         let best = null;
-        for (const t of [0.5, 0.65, 0.35, 0.75, 0.25]) {
-          for (const off of [30, -30, 48, -48, 66, -66]) {
-            const cx = Math.max(80, Math.min(MAP_W - 80, from.x + dx * t + px * off));
+        for (const t of [0.5, 0.62, 0.38, 0.74, 0.26, 0.86, 0.14]) {
+          for (const off of [30, -30, 48, -48, 66, -66, 86, -86, 108, -108]) {
+            const cx = Math.max(bw / 2 + 4, Math.min(MAP_W - bw / 2 - 4, from.x + dx * t + px * off));
             const cy = Math.max(138, Math.min(MAP_H - 54, from.y + dy * t + py * off));
-            let score = Infinity;
-            for (const a of avoid) score = Math.min(score, Math.hypot(cx - a.x, cy - a.y) - a.pad);
-            if (!best || score > best.score) best = { x: cx, y: cy, score };
+            const rect = { x: cx - bw / 2, y: cy - bh / 2, w: bw, h: bh };
+            let score = Math.abs(t - 0.5) * 60 + Math.abs(off) * 0.25;
+            for (const o of obstacles) score += rectOverlap(rect, { x: o.x - 2, y: o.y - 2, w: o.w + 4, h: o.h + 4 }) * 12;
+            if (!best || score < best.score) best = { x: cx, y: cy, score };
           }
         }
-        const legCost = effectiveJumpCost(state, e.cost);
+        legBadgeRects.push({ x: best.x - bw / 2, y: best.y - bh / 2, w: bw, h: bh });
         if (isPreview) {
           const left = state.fuel - legCost;
-          legBadges.push({ x: best.x, y: best.y, text: `−${legCost} fuel → ${left} left`, fill: left >= 0 ? 'rgba(8,40,30,0.95)' : 'rgba(52,10,22,0.95)', stroke: left >= 0 ? '#2ed573' : '#ff5a6e', fg: left >= 0 ? '#c9ffe0' : '#ffb3c1', size: 14 });
+          legBadges.push({ x: best.x, y: best.y, text, fill: left >= 0 ? 'rgba(8,40,30,0.95)' : 'rgba(52,10,22,0.95)', stroke: left >= 0 ? '#2ed573' : '#ff5a6e', fg: left >= 0 ? '#c9ffe0' : '#ffb3c1', size });
         } else {
           const afford = legCost <= state.fuel;
-          legBadges.push({ x: best.x, y: best.y, text: afford ? `${legCost} fuel` : `${legCost} fuel ✕`, fill: afford ? 'rgba(8,30,44,0.92)' : 'rgba(52,10,22,0.92)', stroke: afford ? '#7bdff2' : '#ff5a6e', fg: afford ? '#aef3ff' : '#ffb3c1', size: 13 });
+          legBadges.push({ x: best.x, y: best.y, text, fill: afford ? 'rgba(8,30,44,0.92)' : 'rgba(52,10,22,0.92)', stroke: afford ? '#7bdff2' : '#ff5a6e', fg: afford ? '#aef3ff' : '#ffb3c1', size });
         }
       }
     }
@@ -682,88 +914,13 @@ export class MapRenderer {
         ctx.textAlign = 'center';
         ctx.fillText(EVENT_ICONS[sys.eventType], ex, ey + 4);
       }
-      // Name pill + pay/cargo stack, clamped inside the map. Worlds near
-      // the bottom edge flip the stack above the planet so the legend strip
-      // stays clear.
-      ctx.font = 'bold 17px "Segoe UI", Arial, sans-serif';
-      const label = sys.wonder ? `✧ ${sys.name}` : sys.name;
-      const nameW = ctx.measureText(label).width + 18;
-      const stackBottom = p.y + r + 34
-        + (sys.id !== HOME_ID && !state.charted[sys.id] ? 25 : 0)
-        + (sys.cargo && state.visited[sys.id] ? 23 : 0);
-      const flipped = stackBottom > MAP_H - 40;
-      // When an event/end sheet covers the map's right strip, keep pills
-      // out of it so names never hide behind the sheet.
-      const sheetEdge = state.pendingEvent || state.status !== 'playing' ? MAP_W - 368 : MAP_W;
-      let lx = Math.max(nameW / 2 + 4, Math.min(sheetEdge - nameW / 2 - 4, p.x));
-      if (flipped && sys.wonder) lx = Math.min(MAP_W - nameW / 2 - 4, lx + 48);
-      const ly = flipped ? p.y - r - 24 : Math.min(MAP_H - 34, p.y + r + 22);
-      const dir = flipped ? -1 : 1;
-      // Pills are painted after every world disc (collected here) so a
-      // neighbour's planet can never cover a name.
-      namePills.push({ lx, ly, nameW, label, isCurrent, wonder: Boolean(sys.wonder) });
-      let stackY = ly + dir * 25;
-      if (sys.id !== HOME_ID && !state.charted[sys.id]) {
-        const payout = chartPayout(state, sys);
-        const bonus = state.scanned[sys.id] ? ` (incl +${scanBonus(state)} mapped)` : '';
-        payBadges.push({ x: lx, y: stackY, text: `+${payout} charts${bonus}`, fill: 'rgba(8,26,48,0.92)', stroke: '#3a6ea5', fg: '#9fe8ff', size: 12.5 });
-        stackY += dir * 23;
-      } else if (sys.id === HOME_ID) {
-        // Beside the name pill, nudged west so neighbour badges stay clear.
-        payBadges.push({ x: Math.max(64, lx - 28), y: ly + dir * 24, text: chartedCount(state) >= GOAL_CHARTED ? '★ RETURN HERE' : 'home berth', fill: 'rgba(58,42,5,0.92)', stroke: '#ffd166', fg: '#ffe9b0', size: 11.5 });
-      }
-      if (sys.cargo && state.visited[sys.id]) {
-        const info = CARGO_INFO[sys.cargo.type];
-        if (state.cargoCollected[sys.id]) {
-          payBadges.push({ x: lx, y: stackY, text: `${info.icon} ${info.label} cargo ✓`, fill: 'rgba(8,40,30,0.92)', stroke: '#2ed573', fg: '#c9ffe0', size: 11.5 });
-        } else {
-          payBadges.push({ x: lx, y: stackY, text: `${info.icon} ${info.label} cargo ×${sys.cargo.units}`, fill: 'rgba(8,26,48,0.92)', stroke: '#3a6ea5', fg: '#9fe8ff', size: 11.5 });
-        }
-      }
+      // Name pills + pay/cargo badges were placed by layoutLabels before
+      // the routes; they paint after every disc and marker below.
     }
-    // Pay + cargo badges, painted over the worlds. A badge that would land
-    // on a planet disc or a name pill is nudged sideways until it is clear.
-    const badgeSize = (b) => {
-      ctx.font = `bold ${b.size}px "Segoe UI", Arial, sans-serif`;
-      return { w: ctx.measureText(b.text).width + 14, h: b.size + 9 };
-    };
-    const badgeClear = (b, x) => {
-      const { w, h } = badgeSize(b);
-      for (const sys of galaxy.systems) {
-        const p = systemPixel(sys);
-        const nx = Math.max(x - w / 2, Math.min(x + w / 2, p.x));
-        const ny = Math.max(b.y - h / 2, Math.min(b.y + h / 2, p.y));
-        if (Math.hypot(nx - p.x, ny - p.y) < sys.radius + 3) return false;
-      }
-      for (const pill of namePills) {
-        if (Math.abs(x - pill.lx) < (w + pill.nameW) / 2 && Math.abs(b.y - pill.ly) < (h + 24) / 2) return false;
-      }
-      return true;
-    };
-    for (const b of payBadges) {
-      const { w } = badgeSize(b);
-      let bx = b.x;
-      if (!badgeClear(b, bx)) {
-        for (const off of [-54, 54, -88, 88, -122, 122]) {
-          const cand = Math.max(w / 2 + 4, Math.min(MAP_W - w / 2 - 4, b.x + off));
-          if (badgeClear(b, cand)) { bx = cand; break; }
-        }
-      }
-      this.badge(bx, b.y, b.text, b.fill, b.stroke, b.fg, b.size);
-    }
-    // Name pills on top of discs and badges; a pill that would cover a
-    // neighbour's pill slides sideways until both names read cleanly.
-    const placedPills = [];
-    const pillMaxX = state.pendingEvent || state.status !== 'playing' ? MAP_W - 368 : MAP_W;
-    for (const pill of namePills) {
-      const collides = (x) => placedPills.some((p) => Math.abs(x - p.lx) < (pill.nameW + p.nameW) / 2 && Math.abs(pill.ly - p.ly) < 24);
-      if (collides(pill.lx)) {
-        for (const off of [-58, 58, -96, 96, -134, 134]) {
-          const cand = Math.max(pill.nameW / 2 + 4, Math.min(pillMaxX - pill.nameW / 2 - 4, pill.lx + off));
-          if (!collides(cand)) { pill.lx = cand; break; }
-        }
-      }
-      placedPills.push(pill);
+    // Pay + cargo badges, then name pills on top — positions come from
+    // layoutLabels, which already separated every rect in two dimensions.
+    for (const b of layout.badges) this.badge(b.x, b.y, b.text, b.fill, b.stroke, b.fg, b.size);
+    for (const pill of layout.pills) {
       ctx.font = 'bold 17px "Segoe UI", Arial, sans-serif';
       ctx.fillStyle = pill.isCurrent ? 'rgba(58,42,5,0.92)' : 'rgba(4,7,22,0.88)';
       roundRect(ctx, pill.lx - pill.nameW / 2, pill.ly - 12, pill.nameW, 24, 12);
@@ -781,14 +938,18 @@ export class MapRenderer {
       const dx = dot.bx - dot.ax;
       const dy = dot.by - dot.ay;
       const len = Math.hypot(dx, dy) || 1;
-      const mx = (dot.ax + dot.bx) / 2;
-      const my = (dot.ay + dot.by) / 2;
-      const candidates = [22, -22, 36, -36].map((off) => ({ x: mx + (-dy / len) * off, y: my + (dx / len) * off }));
-      const clearance = (c) => Math.min(...placedPills.map((p) => {
-        const nx = Math.max(p.lx - p.nameW / 2, Math.min(p.lx + p.nameW / 2, c.x));
-        const ny = Math.max(p.ly - 12, Math.min(p.ly + 12, c.y));
-        return Math.hypot(c.x - nx, c.y - ny);
-      }), 999);
+      const candidates = [];
+      for (const t of [0.5, 0.38, 0.62, 0.3, 0.7]) {
+        for (const off of [22, -22, 36, -36, 50, -50]) {
+          candidates.push({ x: dot.ax + dx * t + (-dy / len) * off, y: dot.ay + dy * t + (dx / len) * off });
+        }
+      }
+      const hardRects = [...layout.pillRects, ...layout.badgeRects, ...legBadgeRects, ...layout.shipRects, layout.legend];
+      const clearance = (c) => Math.min(
+        ...hardRects.map((r) => rectDist(c, r)),
+        ...layout.discs.map((r) => rectDist(c, r) + 8),
+        999,
+      );
       const spot = candidates.reduce((best, c) => (clearance(c) > clearance(best) ? c : best), candidates[0]);
       ctx.fillStyle = '#ffd166';
       ctx.beginPath();
@@ -820,17 +981,9 @@ export class MapRenderer {
     }
     // Legend, bottom-left: how to read the map.
     {
-      const items = [
-        ['✓', '#ffd166', 'charted'],
-        ['!', '#ff9f43', 'hazard — scan to map'],
-        ['+N', '#9fe8ff', 'charts when charted'],
-        ['✧', '#ffd166', 'wonder — codex +2✦'],
-        ['▦', '#9fe8ff', 'cargo — scan to load'],
-        ['☄☀⚠◉⚑', '#e4d7ff', 'event signals'],
-      ];
+      const items = LEGEND_ITEMS;
       ctx.font = 'bold 12px "Segoe UI", Arial, sans-serif';
-      let total = 16;
-      for (const [icon, , label] of items) total += ctx.measureText(`${icon} ${label}`).width + 20;
+      const total = layout.legend.w;
       ctx.fillStyle = 'rgba(4,7,22,0.82)';
       roundRect(ctx, 10, MAP_H - 36, total, 26, 13);
       ctx.fill();
@@ -848,8 +1001,8 @@ export class MapRenderer {
         x += ctx.measureText(label).width + 15;
       }
     }
-    // The ship herself.
-    this.drawShip(this.shipPosition(state, now), now);
+    // The ship herself (same position the label layout kept clear of).
+    this.drawShip(layout.shipPos, now);
     // Flight completion.
     if (this.flight && now - this.flight.start >= this.flight.duration) {
       const done = this.flight.onDone;

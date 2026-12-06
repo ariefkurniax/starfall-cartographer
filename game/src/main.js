@@ -375,7 +375,6 @@ function refresh() {
     .slice(-4)
     .map((e) => `<li class="${e.kind}">${e.text}</li>`)
     .join('');
-  ui.log.scrollTop = ui.log.scrollHeight;
   refreshSelection();
   describeViewport();
   describeSystem();
@@ -407,7 +406,45 @@ function refresh() {
     screen = 'end';
     showEnd();
   }
+  // Scroll the discovery log last, after every sibling panel has taken
+  // its final height, and snap to whole entries: the newest entry sits
+  // flush with the panel bottom and no line is ever half-cut.
+  snapLog();
 }
+
+function snapLog() {
+  const ul = ui.log;
+  const lis = [...ul.children];
+  if (!lis.length) return;
+  // Whole lines only: scrolling alone cannot always flush the newest
+  // entry with the panel bottom AND align the top cut to a line
+  // boundary (the browser clamps scrollTop), so pad the bottom by the
+  // few pixels that make both true at once.
+  ul.style.paddingBottom = '6px';
+  ul.scrollTop = ul.scrollHeight;
+  if (ul.scrollHeight <= ul.clientHeight) { ul.scrollTop = 0; return; }
+  const maxScroll = ul.scrollHeight - ul.clientHeight;
+  const ulTop = ul.getBoundingClientRect().top;
+  const lineH = parseFloat(getComputedStyle(ul).lineHeight) || 16;
+  let extra = Infinity;
+  for (const li of lis) {
+    const rect = li.getBoundingClientRect();
+    const top = rect.top - ulTop + ul.scrollTop - ul.clientTop;
+    const lines = Math.max(1, Math.round((rect.height - 4) / lineH));
+    // Valid top cuts: the entry's own top (with panel padding), or any
+    // line-box top inside it (flush) — anything between slices a line.
+    const boundaries = [top - 6];
+    for (let k = 0; k < lines; k++) boundaries.push(top + 2 + k * lineH);
+    for (const boundary of boundaries) {
+      if (boundary >= maxScroll && boundary - maxScroll < extra) extra = boundary - maxScroll;
+    }
+  }
+  if (!Number.isFinite(extra)) extra = 0;
+  ul.style.paddingBottom = `${6 + extra}px`;
+  ul.scrollTop = ul.scrollHeight;
+}
+
+window.addEventListener('resize', snapLog);
 
 function showEnd() {
   const score = scoreOf(state);
