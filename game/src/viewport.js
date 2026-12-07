@@ -336,7 +336,69 @@ export function drawWonderArt(ctx, wonder, x, y, r, now) {
       ctx.arc(x + dx * r, y + r * 0.55, Math.max(2, r * 0.05), 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (wonder === 'spire') {
+    // A tower of lightning-glass with arcs crawling up its facets.
+    const bx = x + r * 0.45;
+    const by = y + r * 0.55;
+    const grad = ctx.createLinearGradient(bx, by - r * 1.5, bx, by);
+    grad.addColorStop(0, 'rgba(200,245,255,0.95)');
+    grad.addColorStop(1, 'rgba(90,160,255,0.55)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(bx - r * 0.16, by);
+    ctx.lineTo(bx - r * 0.05, by - r * 1.1);
+    ctx.lineTo(bx, by - r * 1.55);
+    ctx.lineTo(bx + r * 0.07, by - r * 1.05);
+    ctx.lineTo(bx + r * 0.18, by);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,240,170,0.9)';
+    ctx.lineWidth = Math.max(1, r * 0.025);
+    for (let i = 0; i < 3; i++) {
+      const t = (now / 700 + i * 0.33) % 1;
+      ctx.beginPath();
+      ctx.moveTo(bx - r * 0.12 + t * r * 0.2, by - r * (0.2 + t * 1.1));
+      ctx.lineTo(bx - r * 0.02 + t * r * 0.15, by - r * (0.32 + t * 1.1));
+      ctx.lineTo(bx - r * 0.1 + t * r * 0.22, by - r * (0.45 + t * 1.1));
+      ctx.stroke();
+    }
+  } else if (wonder === 'tide') {
+    // Ancient rings pumping a tide of charged dust in and out.
+    for (let i = 0; i < 3; i++) {
+      const rr = r * (1.25 + i * 0.22) + Math.sin(now / 800 + i) * r * 0.05;
+      ctx.strokeStyle = `rgba(140,220,255,${0.6 - i * 0.15})`;
+      ctx.lineWidth = Math.max(1.5, r * 0.045);
+      ctx.beginPath();
+      ctx.ellipse(x, y, rr, rr * 0.42, -0.3, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let d = 0; d < 5; d++) {
+        const a = now / (900 + i * 300) + d * 1.26 + i;
+        ctx.fillStyle = 'rgba(200,240,255,0.9)';
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.42, Math.max(1.5, r * 0.035), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
+}
+
+/** The Core Beacon in close-up: light-beam, star crown, lit rings. */
+export function drawBeaconArt(ctx, x, y, r, now, lit) {
+  const pulse = 0.6 + 0.4 * Math.sin(now / 420);
+  const beam = ctx.createLinearGradient(x, y - r * 2.1, x, y - r * 0.4);
+  beam.addColorStop(0, 'rgba(255,240,180,0)');
+  beam.addColorStop(1, lit ? `rgba(255,240,180,${0.8 * pulse})` : `rgba(255,209,102,${0.45 * pulse})`);
+  ctx.fillStyle = beam;
+  ctx.fillRect(x - r * 0.07, y - r * 2.1, r * 0.14, r * 1.7);
+  ctx.fillStyle = lit ? '#fff3c4' : '#ffd166';
+  ctx.font = `bold ${Math.max(14, r * 0.5)}px Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText('★', x, y - r * 2.15);
+  ctx.strokeStyle = lit ? `rgba(255,240,180,${0.6 * pulse})` : `rgba(255,209,102,${0.4 * pulse})`;
+  ctx.lineWidth = Math.max(1.5, r * 0.05);
+  ctx.beginPath();
+  ctx.arc(x, y, r * 1.3 + Math.sin(now / 420) * r * 0.06, 0, Math.PI * 2);
+  ctx.stroke();
 }
 
 function sceneStars(ctx, w, h, seed, now, parallax = 0) {
@@ -393,6 +455,19 @@ export function drawViewportScene(ctx, w, h, galaxy, state, now) {
   ctx.setLineDash([]);
   drawPlanetDisc(ctx, sys, px, py, pr, now);
   if (sys.wonder) drawWonderArt(ctx, sys.wonder, px, py, pr, now);
+  if (sys.beacon) drawBeaconArt(ctx, px, py, pr, now, state.beaconLit);
+  // Sister worlds sharing the frame, small and bright.
+  for (let wIdx = 0; wIdx < (sys.worlds ?? 1) - 1; wIdx++) {
+    const wa = now / 3000 + sys.id + wIdx * 2.2;
+    const wx = px + Math.cos(wa) * pr * 2.1;
+    const wy = py + Math.sin(wa) * pr * 0.85;
+    ctx.fillStyle = sys.color;
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    ctx.arc(wx, wy, pr * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   const ma = now / 2600 + sys.id;
   const mx = px + Math.cos(ma) * pr * 1.55;
   const my = py + Math.sin(ma) * pr * 0.62;

@@ -1,18 +1,21 @@
-// Galaxy generation: twelve star systems, the routes between them, what each
-// jump costs, and how each world looks and bites. Pure logic only — no DOM —
-// so Node tests can import it. v3 adds cargo deposits (ore / ice / relics a
-// scan can load into the hold) and three named wonders worth detouring for:
-// deep systems pay more charts but punish captains who chart them unscanned.
+// Galaxy generation: twenty-two star systems in three named regions, the
+// routes between them, what each jump costs, and how each world looks and
+// bites. Pure logic only — no DOM — so Node tests can import it. v4 grows
+// the chart: 22 systems holding 50+ worlds, five wonders, cargo deposits,
+// a Core Beacon waiting in the far Pale Verge, and three writs on the
+// contracts board. Deep systems pay more charts but punish captains who
+// chart them unscanned.
 
 import { mulberry32, shuffled } from './random.js';
 
-export const SYSTEM_COUNT = 12;
+export const SYSTEM_COUNT = 22;
 export const HOME_ID = 0;
 
 const NAMES = [
   'Home Port', 'Vesper', 'Kite', 'Amberfall', 'Tessell', 'Orison',
   'Bramble', 'Halcyon', 'Palefire', 'Mireille', 'Cinder', 'Longshore',
-  'Ostara', 'Vigil', 'Sable', 'Threnody',
+  'Ostara', 'Vigil', 'Sable', 'Threnody', 'Kestrel', 'Nocturne',
+  'Palewater', 'Rookery', 'Solace', 'Tarn', 'Umbral', 'Wick',
 ];
 
 const COLORS = [
@@ -24,6 +27,8 @@ const COLORS = [
 const PLANET_TYPES = [
   'ringed', 'banded', 'cratered', 'icy', 'lava', 'terran',
   'gas', 'ringed', 'banded', 'cratered', 'icy', 'terran',
+  'lava', 'gas', 'ringed', 'terran', 'banded', 'icy',
+  'cratered', 'lava', 'gas', 'terran', 'ringed', 'banded',
 ];
 
 export const ANOMALY_TYPES = ['fuel', 'charts', 'hull', 'lore'];
@@ -32,7 +37,7 @@ export const ANOMALY_INFO = {
   fuel: { icon: 'F', label: 'Fuel cache', effect: '+14 fuel' },
   charts: { icon: '✦', label: 'Chart cache', effect: '+3 charts' },
   hull: { icon: '✚', label: 'Hull patch kit', effect: '+18 hull' },
-  lore: { icon: '❖', label: 'Ancient marker', effect: '+1 chart' },
+  lore: { icon: '❖', label: 'Ancient marker', effect: '+2 charts' },
 };
 
 /** Cargo a scan can load: what each kind is worth at the dock. */
@@ -64,6 +69,14 @@ export const WONDER_DEFS = {
     name: 'Aurora Gate',
     codex: 'A standing arch of frozen aurora. Charts drawn here bend toward home.',
   },
+  spire: {
+    name: 'Glass Spire',
+    codex: 'A tower of fused lightning-glass, still crackling with the storm that made it.',
+  },
+  tide: {
+    name: 'Tide Engine',
+    codex: 'Ancient rings pump a slow tide of charged dust around this world, in and out, forever.',
+  },
 };
 
 /** Euclidean distance between two systems in normalized map space. */
@@ -91,6 +104,31 @@ export function hazardOf(distHome) {
 
 export const HAZARD_NAMES = ['Calm space', 'Debris field', 'Reef hazard'];
 
+/** The three reaches of the chart, by distance from Home Port. */
+export const REGION_DEFS = [
+  { id: 'home', name: 'Home Reach', color: '#7bdff2' },
+  { id: 'cinder', name: 'Cinder Reach', color: '#f2a65a' },
+  { id: 'pale', name: 'Pale Verge', color: '#c3a6ff' },
+];
+
+/** Which reach a system belongs to, from its distance home. */
+export function regionOf(distHome) {
+  if (distHome >= 0.58) return 'pale';
+  if (distHome >= 0.34) return 'cinder';
+  return 'home';
+}
+
+/** Display name for a region id. */
+export function regionName(id) {
+  return REGION_DEFS.find((r) => r.id === id)?.name ?? id;
+}
+
+/** Contract writs the board can offer (definitions live in ship.js). */
+export const CONTRACT_IDS = [
+  'reef-survey', 'deep-chart', 'tri-region', 'ore-freight',
+  'relic-run', 'ice-haul', 'codex-quest',
+];
+
 /** Star charts a system pays when charted: further and rougher pays more. */
 export function chartYield(system) {
   return 3 + Math.floor(system.distHome * 4) + (system.hazard === 2 ? 2 : system.hazard === 1 ? 1 : 0);
@@ -111,10 +149,10 @@ function placeSystems(rng) {
   const names = shuffled(rng, NAMES.slice(1));
   const types = shuffled(rng, PLANET_TYPES);
   let guard = 0;
-  while (systems.length < SYSTEM_COUNT && guard < 4000) {
+  while (systems.length < SYSTEM_COUNT && guard < 9000) {
     guard++;
     const cand = { x: 0.07 + rng() * 0.88, y: 0.08 + rng() * 0.84 };
-    const ok = systems.every((s) => distance(s, cand) >= 0.19);
+    const ok = systems.every((s) => distance(s, cand) >= 0.135);
     if (!ok) continue;
     const id = systems.length;
     systems.push({
@@ -123,7 +161,7 @@ function placeSystems(rng) {
       x: cand.x,
       y: cand.y,
       color: COLORS[id % COLORS.length],
-      radius: 17 + Math.floor(rng() * 8),
+      radius: 15 + Math.floor(rng() * 7),
       planetType: types[id - 1],
     });
   }
@@ -137,7 +175,7 @@ function placeSystems(rng) {
       x: 0.5 + Math.cos(ang) * 0.36,
       y: 0.5 + Math.sin(ang) * 0.36,
       color: COLORS[id % COLORS.length],
-      radius: 19,
+      radius: 17,
       planetType: types[id - 1],
     });
   }
@@ -186,8 +224,8 @@ function buildRoutes(systems) {
 
 function assignEvents(rng, systems) {
   const others = shuffled(rng, systems.filter((s) => s.id !== HOME_ID).map((s) => s.id));
-  const plan = ['derelict', 'beacon', 'storm', 'comet', 'distress'];
-  if (rng() < 0.5) plan.push(rng() < 0.5 ? 'derelict' : 'storm');
+  const plan = ['derelict', 'beacon', 'storm', 'comet', 'distress', 'derelict', 'storm'];
+  if (rng() < 0.5) plan.push(rng() < 0.5 ? 'comet' : 'distress');
   plan.forEach((type, i) => {
     const sys = systems[others[i]];
     sys.eventType = type;
@@ -204,15 +242,15 @@ function assignCargo(rng, systems) {
   let count = 0;
   for (const s of systems) {
     if (s.id === HOME_ID) continue;
-    if (rng() < 0.68) {
+    if (rng() < 0.62) {
       s.cargo = { type: CARGO_BY_TYPE[s.planetType] ?? 'ore', units: s.hazard === 2 ? 2 : 1 };
       count++;
     }
   }
-  // Guarantee a trade route exists: at least five cargo worlds per galaxy.
-  if (count < 5) {
+  // Guarantee a trade route exists: at least eight cargo worlds per galaxy.
+  if (count < 8) {
     for (const s of systems) {
-      if (count >= 5) break;
+      if (count >= 8) break;
       if (s.id !== HOME_ID && !s.cargo) {
         s.cargo = { type: CARGO_BY_TYPE[s.planetType] ?? 'ore', units: 1 };
         count++;
@@ -221,13 +259,13 @@ function assignCargo(rng, systems) {
   }
 }
 
-/** Three wonders, placed deep so reaching one is a deliberate detour. */
+/** Five wonders, placed deep so reaching one is a deliberate detour. */
 function assignWonders(rng, systems) {
   const kinds = shuffled(rng, Object.keys(WONDER_DEFS));
   const deep = systems
     .filter((s) => s.id !== HOME_ID)
     .sort((a, b) => b.distHome - a.distHome);
-  const pool = shuffled(rng, deep.slice(0, 6));
+  const pool = shuffled(rng, deep.slice(0, 9));
   kinds.forEach((kind, i) => {
     if (pool[i]) pool[i].wonder = kind;
   });
@@ -267,11 +305,23 @@ export function generateGalaxy(seed) {
     s.riddleIndex = 0;
     s.cargo = null;
     s.wonder = null;
+    s.region = regionOf(s.distHome);
+    // Worlds in the system: the main planet plus its sister worlds. Deep
+    // systems hold one more — the far chart is worth the fuel.
+    s.worlds = s.id === HOME_ID ? 1 : 1 + Math.floor(rng() * 3) + (s.distHome >= 0.58 ? 1 : 0);
+    s.beacon = false;
   }
   const edges = buildRoutes(systems);
   assignEvents(rng, systems);
   assignCargo(rng, systems);
   assignWonders(rng, systems);
+  // The Core Beacon stands at the farthest system from home: the last
+  // chapter of every survey is a deliberate voyage into the Pale Verge.
+  const beaconSys = systems
+    .filter((s) => s.id !== HOME_ID)
+    .sort((a, b) => b.distHome - a.distHome)[0];
+  beaconSys.beacon = true;
+  const contracts = shuffled(rng, CONTRACT_IDS).slice(0, 3);
   const adjacency = {};
   for (const s of systems) adjacency[s.id] = [];
   for (const e of edges) {
@@ -281,7 +331,11 @@ export function generateGalaxy(seed) {
   for (const id of Object.keys(adjacency)) {
     adjacency[id].sort((p, q) => p.cost - q.cost);
   }
-  return { seed, systems, edges, adjacency, nebulae: makeNebulae(rng) };
+  const totalWorlds = systems.reduce((sum, s) => sum + s.worlds, 0);
+  return {
+    seed, systems, edges, adjacency, nebulae: makeNebulae(rng),
+    beaconId: beaconSys.id, contracts, totalWorlds,
+  };
 }
 
 /** Look up one system by id. */

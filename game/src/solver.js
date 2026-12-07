@@ -1,6 +1,7 @@
-// The autopilot: plans a winning survey through the real ship rules.
-// Used by the solvability proof in Node tests, by ?autotest=1 in the browser
-// and to stage the mid-journey / win screenshots. Pure logic, no DOM.
+// The autopilot: plans a winning survey through the real ship rules —
+// chart eight systems, buy upgrades when rich, relight the Core Beacon in
+// the Pale Verge, then fly home. Used by the solvability proof in Node
+// tests, by ?autotest=1 in the browser and to stage the screenshots.
 
 import { HOME_ID } from './galaxy.js';
 import {
@@ -10,12 +11,12 @@ import {
 import { riddleFor } from './events.js';
 
 /**
- * Dijkstra over route fuel costs. `discount` mirrors the Engine upgrade
- * (each leg −2 fuel, floor 3) so planners quote what the ship really pays.
- * Returns { cost, path } from `from` to `to`.
+ * Dijkstra over route fuel costs. `discount` is the total fuel shaved off
+ * each leg (Navigator + Engine, floor 3) so planners quote what the ship
+ * really pays. Returns { cost, path } from `from` to `to`.
  */
 export function shortestPath(galaxy, from, to, discount = 0) {
-  const legCost = (cost) => (discount ? Math.max(3, cost - 2) : cost);
+  const legCost = (cost) => Math.max(3, cost - discount);
   const dist = new Map([[from, 0]]);
   const prev = new Map();
   const open = new Set([from]);
@@ -81,7 +82,7 @@ function fuelPotential(state) {
  * Plan a full winning run. Returns { actions, finalState, won } where actions
  * are plain ship.js actions a driver can replay through the real handlers.
  */
-export function planWinningRun(galaxy, maxSteps = 400) {
+export function planWinningRun(galaxy, maxSteps = 600) {
   let state = createRun(galaxy);
   const actions = [];
   const step = (action) => {
@@ -101,6 +102,12 @@ export function planWinningRun(galaxy, maxSteps = 400) {
     // Free gains first: scan reveals an anomaly, charting pays charts.
     if (here.anomaly && !state.scanned[here.id]) { step({ type: 'scan' }); continue; }
     if (here.id !== HOME_ID && !state.charted[here.id]) { step({ type: 'chart' }); continue; }
+    // The campaign's final act, whenever the route stands at the beacon.
+    if (here.beacon && state.charted[here.id] && !state.beaconLit) { step({ type: 'relight' }); continue; }
+    // Upgrades when rich, keeping a fuel-trade reserve of six charts.
+    if (!state.upgrades.scanner && state.charts >= 11) { step({ type: 'upgrade', id: 'scanner' }); continue; }
+    if (!state.upgrades.engine && state.charts >= 12) { step({ type: 'upgrade', id: 'engine' }); continue; }
+    if (!state.upgrades.plating && state.charts >= 15 && state.hull < 75) { step({ type: 'upgrade', id: 'plating' }); continue; }
     // Trade: a full hold sells before it wastes the next deposit, and the
     // homeward leg starts with an empty hold (cargo is worth more sold).
     if (state.cargo.length >= CARGO_CAP) { step({ type: 'sellCargo' }); continue; }
@@ -108,6 +115,10 @@ export function planWinningRun(galaxy, maxSteps = 400) {
 
     const needMore = chartedCount(state) < GOAL_CHARTED;
     let targetId = HOME_ID;
+    if (!needMore && !state.beaconLit) {
+      // Survey drawn: the last voyage is out to the Core Beacon.
+      targetId = galaxy.beaconId;
+    }
     if (needMore) {
       // Nearest uncharted system whose round trip the ship can still afford
       // (counting charts it can trade for fuel on the way).

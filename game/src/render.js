@@ -1,14 +1,16 @@
-// Canvas rendering v3: nebula depth, seven planet types, a big detailed
-// Starfall with engine trail, traveled-route waypoints, fuel-cost badges,
-// hazard/anomaly/event/wonder/cargo markers, route preview with arrival
-// fuel, a guided path home, scan sweeps, chart stamps — and a title-screen
-// hero scene (giant showcase world, hyperspace arc) so the cover reads as
-// exploration, not bookkeeping. Drawing only — rules live in ship.js.
+// Canvas rendering v4: nebula depth, three named reaches lettered across
+// the chart, sister worlds orbiting every system, seven planet types, a
+// big detailed Starfall with engine trail, traveled-route waypoints,
+// fuel-cost badges, hazard/anomaly/event/wonder/cargo markers, the Core
+// Beacon's light-beam in the Pale Verge, route preview with arrival fuel,
+// a guided path to the beacon then home, scan sweeps, chart stamps — and
+// a title-screen hero scene so the cover reads as exploration. Drawing
+// only — rules live in ship.js.
 
-import { CARGO_INFO, HOME_ID, ANOMALY_INFO, WONDER_DEFS } from './galaxy.js';
+import { CARGO_INFO, HOME_ID, ANOMALY_INFO, REGION_DEFS, WONDER_DEFS } from './galaxy.js';
 import { mulberry32 } from './random.js';
 import { shortestPath } from './solver.js';
-import { GOAL_CHARTED, chartPayout, chartedCount, effectiveJumpCost, scanBonus } from './ship.js';
+import { GOAL_CHARTED, chartPayout, chartedCount, effectiveJumpCost, jumpDiscount, scanBonus } from './ship.js';
 import { drawPlanetDisc, drawShipSilhouette, drawWonderArt } from './viewport.js';
 
 export const MAP_W = 920;
@@ -21,11 +23,12 @@ const EVENT_ICONS = { derelict: '⚠', storm: '☀', comet: '☄', beacon: '◉'
 
 const LEGEND_ITEMS = [
   ['✓', '#ffd166', 'charted'],
-  ['!', '#ff9f43', 'hazard — scan to map'],
+  ['!', '#ff9f43', 'hazard — scan first'],
   ['+N', '#9fe8ff', 'charts when charted'],
-  ['✧', '#ffd166', 'wonder — codex +2✦'],
-  ['▦', '#9fe8ff', 'cargo — scan to load'],
-  ['☄☀⚠◉⚑', '#e4d7ff', 'event signals'],
+  ['✧', '#ffd166', 'wonder +3✦'],
+  ['▦', '#9fe8ff', 'cargo — scan loads'],
+  ['★', '#ffd166', 'core beacon'],
+  ['☄☀⚠◉⚑', '#e4d7ff', 'events'],
 ];
 
 /** Pixel position of a system on the canvas. */
@@ -131,14 +134,14 @@ export class MapRenderer {
     this.stamps.push({ systemId, start: this.lastNow, payout });
     const p = systemPixel(this.galaxy.systems[systemId]);
     if (this.fast) this.floaters = [];
-    this.floaters.push({ x: p.x - 26, y: p.y - this.galaxy.systems[systemId].radius - 56, text: `+${payout}✦ CHARTED`, color: '#ffd166', start: this.lastNow });
+    this.floaters.push({ x: p.x - 26, y: p.y - this.galaxy.systems[systemId].radius - 68, text: `+${payout}✦ CHARTED`, color: '#ffd166', start: this.lastNow });
   }
 
   floatText(systemId, text, color = '#aef3ff') {
     const sys = this.galaxy.systems[systemId];
     const p = systemPixel(sys);
     if (this.fast) this.floaters = [];
-    this.floaters.push({ x: p.x - 26, y: p.y - sys.radius - 56, text, color, start: this.lastNow });
+    this.floaters.push({ x: p.x - 26, y: p.y - sys.radius - 68, text, color, start: this.lastNow });
   }
 
   /** Drop all transient effects (used to stage a clean win frame). */
@@ -282,6 +285,7 @@ export class MapRenderer {
         } else markers.push({ x: p.x + r - 2, y: p.y + r - 6, w: 20, h: 18 });
       }
       if (sys.wonder) markers.push({ x: p.x - 11.5, y: p.y - r - 26.5, w: 23, h: 23 });
+      if (sys.beacon) markers.push({ x: p.x - 7, y: p.y - r - 52, w: 14, h: 52 });
       if (sys.anomaly && (state.scanned[sys.id] || state.visited[sys.id])) markers.push({ x: p.x - r - 25, y: p.y - r - 15, w: 22, h: 22 });
       if (sys.eventType && !state.eventDone[sys.id]) markers.push({ x: p.x - r - 21, y: p.y + r - 5, w: 22, h: 22 });
     }
@@ -423,7 +427,9 @@ export class MapRenderer {
         placeBadge(`+${payout} charts${bonus}`, 'rgba(8,26,48,0.92)', '#3a6ea5', '#9fe8ff', 12.5, pill.lx, stackY);
         stackY += pill.dir * 23;
       } else if (sys.id === HOME_ID) {
-        placeBadge(chartedCount(state) >= GOAL_CHARTED ? '★ RETURN HERE' : 'home berth', 'rgba(58,42,5,0.92)', '#ffd166', '#ffe9b0', 11.5, Math.max(64, pill.lx - 28), pill.ly + pill.dir * 24);
+        const homeText = chartedCount(state) >= GOAL_CHARTED && state.beaconLit ? '★ RETURN HERE'
+          : chartedCount(state) >= GOAL_CHARTED ? 'home berth — beacon first' : 'home berth';
+        placeBadge(homeText, 'rgba(58,42,5,0.92)', '#ffd166', '#ffe9b0', 11.5, Math.max(64, pill.lx - 28), pill.ly + pill.dir * 24);
       }
       if (sys.cargo && state.visited[sys.id]) {
         const info = CARGO_INFO[sys.cargo.type];
@@ -431,6 +437,14 @@ export class MapRenderer {
           placeBadge(`${info.icon} ${info.label} cargo ✓`, 'rgba(8,40,30,0.92)', '#2ed573', '#c9ffe0', 11.5, pill.lx, stackY);
         } else {
           placeBadge(`${info.icon} ${info.label} cargo ×${sys.cargo.units}`, 'rgba(8,26,48,0.92)', '#3a6ea5', '#9fe8ff', 11.5, pill.lx, stackY);
+        }
+        stackY += pill.dir * 23;
+      }
+      if (sys.beacon) {
+        if (state.beaconLit) {
+          placeBadge('★ BEACON LIT ✓', 'rgba(8,40,30,0.95)', '#2ed573', '#c9ffe0', 12, pill.lx, stackY);
+        } else {
+          placeBadge('★ CORE BEACON', 'rgba(58,42,5,0.95)', '#ffd166', '#ffe9b0', 12, pill.lx, stackY);
         }
       }
     }
@@ -536,7 +550,8 @@ export class MapRenderer {
     ctx.fillText(caption, hx, hy + hr + 36);
     // Galaxy promise strip, bottom-left.
     ctx.font = 'bold 14.5px "Segoe UI", Arial, sans-serif';
-    const promise = '12 systems · ✧ 3 wonders · ▦ cargo in the deep · 5 charts to win';
+    const wonderCount = galaxy.systems.filter((s) => s.wonder).length;
+    const promise = `${galaxy.systems.length} systems · ${galaxy.totalWorlds} worlds · 3 reaches · ✧ ${wonderCount} wonders · ★ relight the Core Beacon`;
     const pw = ctx.measureText(promise).width + 26;
     ctx.fillStyle = 'rgba(4,7,22,0.85)';
     roundRect(ctx, 12, MAP_H - 44, pw, 30, 15);
@@ -591,6 +606,20 @@ export class MapRenderer {
         ctx.stroke();
       }
     }
+    // The three reaches, lettered across the chart under everything else:
+    // each name sits at its systems' centroid, tinted its reach colour.
+    for (const region of REGION_DEFS) {
+      const members = galaxy.systems.filter((s) => s.region === region.id);
+      if (!members.length) continue;
+      const cx = members.reduce((sum, s) => sum + systemPixel(s).x, 0) / members.length;
+      const cy = members.reduce((sum, s) => sum + systemPixel(s).y, 0) / members.length;
+      ctx.font = '800 27px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = region.color;
+      ctx.globalAlpha = 0.13;
+      ctx.fillText(region.name.toUpperCase().split('').join('  '), cx, cy);
+      ctx.globalAlpha = 1;
+    }
     if (this.titleMode) {
       this.drawTitleHero(state, now);
       return;
@@ -605,10 +634,12 @@ export class MapRenderer {
     const playing = state.status === 'playing' && !this.flying && this.interactive;
     const focusId = this.hoverId ?? this.selectedId;
     const previewId = playing && focusId !== null && reachable.has(focusId) ? focusId : null;
-    // Guided path home once the survey goal is met.
+    // Guided path once the survey goal is met: cyan to the Core Beacon
+    // while it stands dark, gold home once it burns.
     let homePath = null;
-    if (chartedCount(state) >= GOAL_CHARTED && state.current !== HOME_ID && state.status === 'playing') {
-      homePath = shortestPath(galaxy, state.current, HOME_ID, state.upgrades.engine ? 1 : 0).path;
+    const guideTarget = state.beaconLit ? HOME_ID : galaxy.beaconId;
+    if (chartedCount(state) >= GOAL_CHARTED && state.current !== guideTarget && state.status === 'playing') {
+      homePath = shortestPath(galaxy, state.current, guideTarget, jumpDiscount(state)).path;
     }
     const homeEdges = new Set();
     if (homePath) {
@@ -659,7 +690,7 @@ export class MapRenderer {
         ctx.lineWidth = 3;
         ctx.setLineDash([]);
       } else if (isHomeGuide) {
-        ctx.strokeStyle = 'rgba(255,209,102,0.85)';
+        ctx.strokeStyle = state.beaconLit ? 'rgba(255,209,102,0.85)' : 'rgba(123,223,242,0.9)';
         ctx.lineWidth = 3;
         ctx.setLineDash([10, 7]);
         ctx.lineDashOffset = -now / 40;
@@ -714,7 +745,7 @@ export class MapRenderer {
             const cy = Math.max(138, Math.min(MAP_H - 54, from.y + dy * t + py * off));
             const rect = { x: cx - bw / 2, y: cy - bh / 2, w: bw, h: bh };
             let score = Math.abs(t - 0.5) * 60 + Math.abs(off) * 0.25;
-            for (const o of obstacles) score += rectOverlap(rect, { x: o.x - 2, y: o.y - 2, w: o.w + 4, h: o.h + 4 }) * 12;
+            for (const o of obstacles) score += rectOverlap(rect, { x: o.x - 4, y: o.y - 4, w: o.w + 8, h: o.h + 8 }) * 14;
             if (!best || score < best.score) best = { x: cx, y: cy, score };
           }
         }
@@ -808,6 +839,42 @@ export class MapRenderer {
         ctx.setLineDash([]);
       }
       this.drawPlanet(sys, p, now);
+      // Sister worlds on orbit: the system's other planets, circling slow.
+      if (sys.worlds > 1) {
+        ctx.strokeStyle = 'rgba(160,190,255,0.16)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r + 10, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let wIdx = 0; wIdx < sys.worlds - 1; wIdx++) {
+          const wa = now / 1600 + sys.id * 1.7 + wIdx * 2.2;
+          ctx.fillStyle = sys.color;
+          ctx.globalAlpha = 0.85;
+          ctx.beginPath();
+          ctx.arc(p.x + Math.cos(wa) * (r + 10), p.y + Math.sin(wa) * (r + 10), 2.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+      // The Core Beacon: a light-beam and pulsing rings over its world.
+      if (sys.beacon) {
+        const lit = state.beaconLit;
+        const pulse = 0.6 + 0.4 * Math.sin(now / 420);
+        const beam = ctx.createLinearGradient(p.x, p.y - r - 52, p.x, p.y - r);
+        beam.addColorStop(0, lit ? 'rgba(255,240,180,0)' : 'rgba(255,209,102,0)');
+        beam.addColorStop(1, lit ? `rgba(255,240,180,${0.75 * pulse})` : `rgba(255,209,102,${0.4 * pulse})`);
+        ctx.fillStyle = beam;
+        ctx.fillRect(p.x - 3, p.y - r - 52, 6, 52);
+        ctx.fillStyle = lit ? '#fff3c4' : '#ffd166';
+        ctx.font = 'bold 15px Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('★', p.x, p.y - r - 54);
+        ctx.strokeStyle = lit ? `rgba(255,240,180,${0.55 * pulse})` : `rgba(255,209,102,${0.35 * pulse})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r + 16 + Math.sin(now / 420) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       // Charted: gold ring + check badge.
       if (state.charted[sys.id]) {
         ctx.strokeStyle = '#ffd166';
@@ -916,6 +983,24 @@ export class MapRenderer {
       }
       // Name pills + pay/cargo badges were placed by layoutLabels before
       // the routes; they paint after every disc and marker below.
+    }
+    // Reach lettering over the routes, under the pills: chart lettering
+    // that names the three regions without hiding a single label.
+    for (const region of REGION_DEFS) {
+      const members = galaxy.systems.filter((s) => s.region === region.id);
+      if (!members.length) continue;
+      const cx = members.reduce((sum, s) => sum + systemPixel(s).x, 0) / members.length;
+      const cy = members.reduce((sum, s) => sum + systemPixel(s).y, 0) / members.length;
+      ctx.font = '800 25px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      const text = region.name.toUpperCase().split('').join('  ');
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(4,7,22,0.55)';
+      ctx.strokeText(text, cx, cy);
+      ctx.fillStyle = region.color;
+      ctx.globalAlpha = 0.5;
+      ctx.fillText(text, cx, cy);
+      ctx.globalAlpha = 1;
     }
     // Pay + cargo badges, then name pills on top — positions come from
     // layoutLabels, which already separated every rect in two dimensions.

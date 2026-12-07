@@ -1,9 +1,11 @@
 // The run itself: ship state, legal moves, and how every action changes the
 // run. Pure logic (no DOM) so the solver, the fuzz tests and the browser UI
-// all drive exactly the same rules. v3 depth: scans load cargo (ore / ice /
-// relics) into a 3-unit hold the dock buys back, charts fit ship upgrades
-// (engine / scanner / plating), and three wonders pay codex bonuses. Every
-// v3 system is optional-positive: the autopilot wins without any of them.
+// all drive exactly the same rules. v4 depth: a four-chapter campaign, a
+// three-writ contracts board, a crew of three whose skills bend the rules
+// (navigator / engineer / xenobotanist), cargo trading, ship upgrades, five
+// wonders — and a Core Beacon in the far Pale Verge that must be relit
+// before the survey can come home. Chapters and contracts only ever pay
+// out; the autopilot wins by flying the same rules a player does.
 
 import { CARGO_INFO, HOME_ID, WONDER_DEFS, systemById } from './galaxy.js';
 import { eventChoices, resolveEventChoice } from './events.js';
@@ -11,7 +13,7 @@ import { eventChoices, resolveEventChoice } from './events.js';
 export const MAX_FUEL = 100;
 export const MAX_HULL = 100;
 export const START_FUEL = 60;
-export const GOAL_CHARTED = 5;
+export const GOAL_CHARTED = 8;
 export const DOCK_FUEL_COST = 2;
 export const DOCK_FUEL_GAIN = 20;
 export const DOCK_HULL_COST = 3;
@@ -24,8 +26,89 @@ export const CARGO_CAP = 3;
 /** Score each unsold cargo unit still in the hold is worth at the end. */
 export const CARGO_SCORE = 50;
 /** Charts for logging a wonder in the codex (scan) and charting it. */
-export const WONDER_SCAN_BONUS = 2;
+export const WONDER_SCAN_BONUS = 3;
 export const WONDER_CHART_BONUS = 2;
+
+/** The crew of the Starfall: always aboard, each bending one rule. */
+export const CREW_DEFS = [
+  { id: 'navigator', name: 'Ila Voss', initials: 'IV', role: 'Navigator', bonus: 'jumps −1 fuel' },
+  { id: 'engineer', name: 'Bram Eko', initials: 'BE', role: 'Engineer', bonus: 'dock hull +40' },
+  { id: 'xenobotanist', name: 'Sef Kala', initials: 'SK', role: 'Xenobotanist', bonus: '+3✦ wonders · +2✦ lore' },
+];
+
+/** Fuel the Navigator shaves off every jump (stacks with the Engine). */
+export const NAVIGATOR_DISCOUNT = 1;
+/** Extra hull the Engineer squeezes out of a dock trade. */
+export const ENGINEER_HULL_BONUS = 10;
+
+/**
+ * The four-chapter campaign. Chapters complete in order and pay charts;
+ * the last one is the voyage's point: relight the Core Beacon.
+ */
+export const CHAPTER_DEFS = [
+  {
+    id: 'first-light', name: 'Ch.1 · First Light', goal: 'Chart 3 systems', reward: 3,
+    test: (state) => chartedCount(state) >= 3,
+    progress: (state) => `${Math.min(chartedCount(state), 3)}/3 systems charted`,
+  },
+  {
+    id: 'trade-winds', name: 'Ch.2 · Trade Winds', goal: 'Sell 3 cargo units', reward: 4,
+    test: (state) => state.cargoSold >= 3,
+    progress: (state) => `${Math.min(state.cargoSold, 3)}/3 cargo sold`,
+  },
+  {
+    id: 'wonder-wire', name: 'Ch.3 · Wonder & Wire', goal: 'Log a wonder or fit an upgrade', reward: 4,
+    test: (state) => state.codex.length >= 1 || Object.values(state.upgrades).some(Boolean),
+    progress: (state) => (state.codex.length >= 1 ? 'wonder logged ✓' : Object.values(state.upgrades).some(Boolean) ? 'upgrade fitted ✓' : '0/1 wonder or upgrade'),
+  },
+  {
+    id: 'core-beacon', name: 'Ch.4 · Relight the Core Beacon', goal: 'Chart the beacon system, then relight it', reward: 6,
+    test: (state) => state.beaconLit,
+    progress: (state, galaxy) => (state.beaconLit ? 'beacon lit ✓' : state.charted[galaxy.beaconId] ? 'at the beacon system: relight it ★' : `chart ${galaxy.systems[galaxy.beaconId].name} first`),
+  },
+];
+
+/**
+ * Contract writs: optional paid work on the board. Definitions keyed by the
+ * ids galaxy.js deals onto the board; each test reads run state + galaxy.
+ */
+export const CONTRACT_DEFS = {
+  'reef-survey': {
+    name: 'Reef Survey', goal: 'Chart a reef-hazard system', reward: 5,
+    test: (state, galaxy) => galaxy.systems.some((s) => state.charted[s.id] && s.hazard === 2),
+    progress: (state, galaxy) => `${galaxy.systems.some((s) => state.charted[s.id] && s.hazard === 2) ? 1 : 0}/1`,
+  },
+  'deep-chart': {
+    name: 'Deep Chart', goal: 'Chart a Pale Verge system', reward: 5,
+    test: (state, galaxy) => galaxy.systems.some((s) => state.charted[s.id] && s.region === 'pale'),
+    progress: (state, galaxy) => `${galaxy.systems.some((s) => state.charted[s.id] && s.region === 'pale') ? 1 : 0}/1`,
+  },
+  'tri-region': {
+    name: 'Three Reaches', goal: 'Chart systems in all 3 regions', reward: 6,
+    test: (state, galaxy) => new Set(galaxy.systems.filter((s) => state.charted[s.id]).map((s) => s.region)).size >= 3,
+    progress: (state, galaxy) => `${new Set(galaxy.systems.filter((s) => state.charted[s.id]).map((s) => s.region)).size}/3 regions`,
+  },
+  'ore-freight': {
+    name: 'Ore Freight', goal: 'Sell 2 ore', reward: 4,
+    test: (state) => state.cargoSoldByType.ore >= 2,
+    progress: (state) => `${Math.min(state.cargoSoldByType.ore, 2)}/2`,
+  },
+  'relic-run': {
+    name: 'Relic Run', goal: 'Sell 1 relics', reward: 4,
+    test: (state) => state.cargoSoldByType.relics >= 1,
+    progress: (state) => `${Math.min(state.cargoSoldByType.relics, 1)}/1`,
+  },
+  'ice-haul': {
+    name: 'Ice Haul', goal: 'Sell 1 ice', reward: 3,
+    test: (state) => state.cargoSoldByType.ice >= 1,
+    progress: (state) => `${Math.min(state.cargoSoldByType.ice, 1)}/1`,
+  },
+  'codex-quest': {
+    name: 'Codex Quest', goal: 'Log a wonder in the codex', reward: 5,
+    test: (state) => state.codex.length >= 1,
+    progress: (state) => `${Math.min(state.codex.length, 1)}/1`,
+  },
+};
 
 /** One-time ship upgrades, bought with charts at any dock. */
 export const UPGRADE_DEFS = {
@@ -50,9 +133,19 @@ export function scanBonus(state) {
   return SCAN_CHART_BONUS + (state.upgrades?.scanner ? 1 : 0);
 }
 
-/** Fuel a jump actually costs this ship (Engine upgrade shaves 2, floor 3). */
+/** Total fuel shaved off each jump: Navigator always, Engine once fitted. */
+export function jumpDiscount(state) {
+  return NAVIGATOR_DISCOUNT + (state.upgrades?.engine ? 2 : 0);
+}
+
+/** Hull one dock trade restores: the Engineer adds his ten. */
+export function dockHullGain(state) {
+  return DOCK_HULL_GAIN + ENGINEER_HULL_BONUS;
+}
+
+/** Fuel a jump actually costs this ship (Navigator −1, Engine −2, floor 3). */
 export function effectiveJumpCost(state, cost) {
-  return state.upgrades?.engine ? Math.max(3, cost - 2) : cost;
+  return Math.max(3, cost - jumpDiscount(state));
 }
 
 /** Charts charting this system pays right now (yield + scan + wonder). */
@@ -93,6 +186,10 @@ export function createRun(galaxy) {
     cargoSold: 0,
     upgrades: { engine: 0, scanner: 0, plating: 0 },
     codex: [],
+    beaconLit: false,
+    chaptersDone: [],
+    contractsDone: [],
+    cargoSoldByType: { ore: 0, ice: 0, relics: 0 },
     log: [],
     discoveries: [],
     status: 'playing',
@@ -100,8 +197,8 @@ export function createRun(galaxy) {
     moves: 0,
     lastFeedback: null,
   };
-  pushLog(state, 'Starfall undocked at Home Port. Chart 5 systems and return home.', 'info');
-  pushLog(state, 'Scan loads cargo and maps hazards (+2✦ survey bonus). Sell cargo and fit upgrades at any dock — and watch for ✧ wonders.', 'info');
+  pushLog(state, `Starfall undocked at Home Port. Campaign: chart ${GOAL_CHARTED} systems, relight the ★ Core Beacon in the Pale Verge, then come home.`, 'info');
+  pushLog(state, 'Crew aboard: Ila (Navigator, jumps −1 fuel), Bram (Engineer, dock hull +40), Sef (Xenobotanist, wonders +3✦). Three writs wait on the contracts board.', 'info');
   return state;
 }
 
@@ -109,23 +206,59 @@ export function chartedCount(state) {
   return Object.keys(state.charted).length;
 }
 
+/** The chapter the campaign is on now (null once all four are done). */
+export function currentChapter(state) {
+  return CHAPTER_DEFS.find((c) => !state.chaptersDone.includes(c.id)) ?? null;
+}
+
+/** Campaign status for the objective tracker. */
+export function chapterStatus(state, galaxy) {
+  const chapter = currentChapter(state);
+  return {
+    chapter,
+    progressText: chapter ? chapter.progress(state, galaxy) : 'campaign complete ✓',
+    doneCount: state.chaptersDone.length,
+    total: CHAPTER_DEFS.length,
+  };
+}
+
+/** Contracts-board status: every writ on this galaxy's board, with progress. */
+export function contractStatus(state, galaxy) {
+  return (galaxy.contracts ?? []).map((id) => ({
+    id,
+    def: CONTRACT_DEFS[id],
+    done: state.contractsDone.includes(id),
+    progressText: CONTRACT_DEFS[id].progress(state, galaxy),
+  }));
+}
+
+/** Worlds surveyed so far: sister worlds of every charted system. */
+export function worldsSurveyed(state, galaxy) {
+  return galaxy.systems.filter((s) => state.charted[s.id]).reduce((sum, s) => sum + s.worlds, 0);
+}
+
 /** Final score: charts ×100, the ship you bring home, and unsold cargo. */
 export function scoreOf(state) {
   return state.charts * 100 + state.hull + state.fuel + state.cargo.length * CARGO_SCORE;
 }
 
+/** Score thresholds for the survey grades (tuned on 260 solver voyages). */
+export const SCORE_S = 20000;
+export const SCORE_A = 15500;
+export const SCORE_B = 12500;
+
 /** 1–3 stars for a winning score. */
 export function starsForScore(score) {
-  if (score >= 6800) return 3;
-  if (score >= 5400) return 2;
+  if (score >= SCORE_S) return 3;
+  if (score >= SCORE_A) return 2;
   return 1;
 }
 
 /** Survey grade letter for a winning score: S/A/B/C. */
 export function gradeForScore(score) {
-  if (score >= 6800) return 'S';
-  if (score >= 5400) return 'A';
-  if (score >= 4400) return 'B';
+  if (score >= SCORE_S) return 'S';
+  if (score >= SCORE_A) return 'A';
+  if (score >= SCORE_B) return 'B';
   return 'C';
 }
 
@@ -147,6 +280,7 @@ export function legalActions(state, galaxy) {
   const actions = [];
   if (here.anomaly && !state.scanned[here.id]) actions.push({ type: 'scan', label: 'Scan' });
   if (here.id !== HOME_ID && !state.charted[here.id]) actions.push({ type: 'chart', label: 'Chart' });
+  if (here.beacon && state.charted[here.id] && !state.beaconLit) actions.push({ type: 'relight', label: 'Relight the Core Beacon' });
   if (state.cargo.length > 0) actions.push({ type: 'sellCargo', label: `Sell ${state.cargo.length} cargo at dock` });
   if (state.charts >= DOCK_FUEL_COST && state.fuel < MAX_FUEL) actions.push({ type: 'dockFuel', label: `Trade ${DOCK_FUEL_COST} charts → +${DOCK_FUEL_GAIN} fuel` });
   if (state.charts >= DOCK_HULL_COST && state.hull < MAX_HULL) actions.push({ type: 'dockHull', label: `Trade ${DOCK_HULL_COST} charts → +${DOCK_HULL_GAIN} hull` });
@@ -168,9 +302,30 @@ function settle(state, galaxy) {
   state.hull = Math.max(0, Math.min(MAX_HULL, Math.round(state.hull)));
   state.charts = Math.max(0, Math.round(state.charts));
   if (state.cargo.length > CARGO_CAP) state.cargo.length = CARGO_CAP;
-  if (chartedCount(state) >= GOAL_CHARTED && state.current === HOME_ID && !state.pendingEvent) {
+  // Campaign chapters complete in order and pay their reward at once.
+  for (let guard = 0; guard < CHAPTER_DEFS.length; guard++) {
+    const chapter = currentChapter(state);
+    if (!chapter || !chapter.test(state, galaxy)) break;
+    state.chaptersDone.push(chapter.id);
+    state.charts += chapter.reward;
+    const message = `★ Chapter complete — ${chapter.name}: +${chapter.reward}✦.`;
+    state.discoveries.push({ system: systemById(galaxy, state.current).name, text: message });
+    pushLog(state, message, 'good');
+  }
+  // Contract writs pay the moment their terms are met.
+  for (const id of galaxy.contracts ?? []) {
+    if (state.contractsDone.includes(id)) continue;
+    const def = CONTRACT_DEFS[id];
+    if (!def.test(state, galaxy)) continue;
+    state.contractsDone.push(id);
+    state.charts += def.reward;
+    const message = `⚖ Contract complete — ${def.name}: +${def.reward}✦.`;
+    state.discoveries.push({ system: systemById(galaxy, state.current).name, text: message });
+    pushLog(state, message, 'good');
+  }
+  if (chartedCount(state) >= GOAL_CHARTED && state.beaconLit && state.current === HOME_ID && !state.pendingEvent) {
     state.status = 'win';
-    pushLog(state, `Home again with ${chartedCount(state)} systems charted. Survey complete!`, 'good');
+    pushLog(state, `Home again with ${chartedCount(state)} systems charted and the Core Beacon lit. Survey complete!`, 'good');
     return;
   }
   if (state.hull <= 0) {
@@ -200,8 +355,8 @@ function applyScan(state, galaxy) {
     state.hull += 18;
     message = `Scan at ${here.name}: hull patch kit found, +18 hull.`;
   } else {
-    state.charts += 1;
-    message = `Scan at ${here.name}: an ancient marker adds +1 chart and a story for the log.`;
+    state.charts += 2;
+    message = `Scan at ${here.name}: Sef reads an ancient marker — +2 charts and a story for the log.`;
   }
   if (here.hazard > 0) {
     message += ` ${here.hazardName} mapped — charting is safe now (+${scanBonus(state)}✦ survey bonus).`;
@@ -268,7 +423,7 @@ function applyJump(state, galaxy, to) {
   pushLog(state, `Jumped ${from.name} → ${dest.name} (−${cost} fuel${state.upgrades.engine ? ', engine discount' : ''}).`, 'info');
   state.lastFeedback = { text: `Arrived at ${dest.name} (−${cost} fuel).`, kind: 'info', action: 'jump' };
   if (to === HOME_ID) {
-    const winning = chartedCount(state) >= GOAL_CHARTED;
+    const winning = chartedCount(state) >= GOAL_CHARTED && state.beaconLit;
     if (!winning && state.fuel < HOME_BERTH_FUEL) {
       state.fuel = HOME_BERTH_FUEL;
       pushLog(state, `Home Port berth: fuel topped up to ${HOME_BERTH_FUEL}.`, 'good');
@@ -318,6 +473,7 @@ function applySellCargo(state) {
     parts.push(`${info.label} ${info.charts ? `+${info.charts}✦` : `+${info.fuel} fuel`}`);
   }
   const sold = state.cargo.length;
+  for (const unit of state.cargo) state.cargoSoldByType[unit.type] += 1;
   state.cargo = [];
   state.cargoSold += sold;
   state.charts += charts;
@@ -325,6 +481,16 @@ function applySellCargo(state) {
   const message = `Sold cargo at dock: ${parts.join(', ')} — total +${charts}✦${fuel ? `, +${fuel} fuel` : ''}. Hold empty (0/${CARGO_CAP}).`;
   pushLog(state, message, 'good');
   state.lastFeedback = { text: message, kind: 'good', action: 'sell', sold, charts, fuel };
+}
+
+/** Relight the Core Beacon: the campaign's final act, done in person. */
+function applyRelight(state, galaxy) {
+  const here = systemById(galaxy, state.current);
+  state.beaconLit = true;
+  const message = `★ CORE BEACON RELIT at ${here.name}! Its light reaches Home Port — every chart you drew now has a lighthouse. Fly home to complete the survey.`;
+  state.discoveries.push({ system: here.name, text: message });
+  pushLog(state, message, 'good');
+  state.lastFeedback = { text: message, kind: 'good', action: 'relight' };
 }
 
 /** Fit a one-time ship upgrade, paid in charts. */
@@ -355,6 +521,7 @@ export function applyAction(state, galaxy, action) {
   next.moves += 1;
   if (action.type === 'scan') applyScan(next, galaxy);
   else if (action.type === 'chart') applyChart(next, galaxy);
+  else if (action.type === 'relight') applyRelight(next, galaxy);
   else if (action.type === 'sellCargo') applySellCargo(next);
   else if (action.type === 'upgrade') applyUpgrade(next, action.id);
   else if (action.type === 'dockFuel') {
@@ -365,8 +532,8 @@ export function applyAction(state, galaxy, action) {
     next.lastFeedback = { text: message, kind: 'info', action: 'dock' };
   } else if (action.type === 'dockHull') {
     next.charts -= DOCK_HULL_COST;
-    next.hull += DOCK_HULL_GAIN;
-    const message = `Docked: traded ${DOCK_HULL_COST} charts for +${DOCK_HULL_GAIN} hull.`;
+    next.hull += dockHullGain(next);
+    const message = `Docked: Bram trades ${DOCK_HULL_COST} charts for +${dockHullGain(next)} hull (Engineer's ten included).`;
     pushLog(next, message, 'info');
     next.lastFeedback = { text: message, kind: 'info', action: 'dock' };
   } else if (action.type === 'jump') applyJump(next, galaxy, action.to);

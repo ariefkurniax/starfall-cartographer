@@ -1,10 +1,10 @@
 // Screenshot staging: ?shot=start|map|event|win builds a genuine game state
 // by replaying the autopilot through the real input handlers, then flags
-// window.__shotReady so the capture tool knows the frame is final. v3 staging
+// window.__shotReady so the capture tool knows the frame is final. v4 staging
 // picks decision moments: the hero title over a giant showcase world, a
-// mid-voyage dock moment (cargo aboard, upgrades fitted, wonder logged,
-// viewport close-up), the distress-pod event with its illustration, and an
-// S-grade win on a clean gold route.
+// mid-campaign dock moment (chapters ticking, cargo aboard, upgrades fitted,
+// contracts board live, viewport close-up), the distress-pod event with its
+// illustration, and a win debrief with the beacon lit on a clean gold route.
 
 import { ANOMALY_INFO, CARGO_INFO, WONDER_DEFS } from './galaxy.js';
 import { chartedCount } from './ship.js';
@@ -20,6 +20,8 @@ export function performAction(game, action) {
     ui.scanBtn.click();
   } else if (action.type === 'chart') {
     ui.chartBtn.click();
+  } else if (action.type === 'relight') {
+    ui.relightBtn.click();
   } else if (action.type === 'sellCargo') {
     ui.sellBtn.click();
   } else if (action.type === 'dockFuel') {
@@ -66,14 +68,14 @@ export function stageShot(kind, game) {
     return;
   }
   if (kind === 'map') {
-    // Mid-voyage decision moment: 2+ systems charted, cargo aboard, a wonder
-    // logged if the route allows, then fit Scanner + Engine at dock through
-    // the real buttons and preview the next jump.
+    // Mid-campaign decision moment: 3+ systems charted (Chapter 1 paid),
+    // cargo aboard, charts in hand, then fit Scanner + Engine at dock
+    // through the real buttons and preview the next jump.
     for (const action of plan.actions) {
       performAction(game, action);
       const s = game.getState();
       const here = game.galaxy.systems[s.current];
-      if (chartedCount(s) >= 2 && s.cargo.length >= 1 && s.charts >= 12
+      if (chartedCount(s) >= 3 && s.cargo.length >= 1 && s.charts >= 12
         && s.current !== 0 && !s.pendingEvent && s.status === 'playing'
         && ['ringed', 'terran', 'gas', 'banded'].includes(here.planetType)) break;
     }
@@ -88,7 +90,9 @@ export function stageShot(kind, game) {
     game.refresh();
     game.renderer.ping(s.current);
     const here = game.galaxy.systems[s.current];
-    if (here.wonder && s.codex.includes(here.wonder)) {
+    if (here.beacon) {
+      game.renderer.floatText(s.current, '★ CORE BEACON', '#ffd166');
+    } else if (here.wonder && s.codex.includes(here.wonder)) {
       game.renderer.floatText(s.current, `✧ ${WONDER_DEFS[here.wonder].name.toUpperCase()} LOGGED`, '#ffd166');
     } else if (here.cargo) {
       game.renderer.floatText(s.current, `▦ ${CARGO_INFO[here.cargo.type].label.toUpperCase()} CARGO ${s.cargo.length}/3`, '#aef3ff');
